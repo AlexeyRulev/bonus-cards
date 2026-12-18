@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Бонусные карты</title>
+  <meta name="description" content="Все бонусные карты магазинов в одном приложении. Штрихкоды, офлайн-режим, без рекламы.">
+  <meta name="theme-color" content="#0b0d12">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Карты">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <rect x="2.5" y="5" width="19" height="14" rx="3"></rect>
+            <path d="M7 9v6M10 9v6M13 9v6M16.5 9v6"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Бонусные карты</h1>
+          <p id="subtitle">Офлайн-карман для всех карт</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="installBtn" class="icon-btn hidden" type="button" aria-label="Установить приложение" title="Установить приложение">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        </button>
+        <button id="menuBtn" class="icon-btn" type="button" aria-label="Меню" title="Меню">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="search-row">
+      <input id="search" type="search" placeholder="Поиск по магазину или номеру" autocomplete="off" enterkeyhint="search" aria-label="Поиск карт">
+    </div>
+
+    <nav class="filters" aria-label="Разделы карт">
+      <button type="button" class="filter active" data-filter="all">Все</button>
+      <button type="button" class="filter" data-filter="fav">★ Избранное</button>
+      <button type="button" class="filter" data-filter="other">☆ Прочие</button>
+    </nav>
+
+    <main id="list" class="cards-grid" aria-live="polite"></main>
+
+    <div id="empty" class="empty hidden">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="5" width="19" height="14" rx="3"></rect>
+          <path d="M7 9v6M10 9v6M13 9v6M16.5 9v6"></path>
+        </svg>
+      </div>
+      <h2 id="emptyTitle">Пока нет карт</h2>
+      <p id="emptyText">Добавьте первую бонусную карту — она будет всегда под рукой и заработает без интернета.</p>
+      <button id="emptyAddBtn" class="primary" type="button">Добавить карту</button>
+    </div>
+
+    <button id="addBtn" class="fab" type="button" aria-label="Добавить карту" title="Добавить карту">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
+
+  <!-- Полноэкранный показ карты -->
+  <div id="viewer" class="viewer hidden" role="dialog" aria-modal="true" aria-label="Карта для сканирования">
+    <div class="viewer-top">
+      <button id="viewerClose" class="v-btn" type="button" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div class="viewer-actions">
+        <button id="viewerFav" class="v-btn star" type="button" aria-label="В избранное" title="В избранное">☆</button>
+        <button id="viewerEdit" class="v-btn" type="button" aria-label="Редактировать" title="Редактировать">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+        <button id="viewerDelete" class="v-btn" type="button" aria-label="Удалить" title="Удалить">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="viewer-body">
+      <div id="viewerStore" class="viewer-store"></div>
+      <div id="viewerCode" class="viewer-code"></div>
+      <div id="viewerNumber" class="viewer-number"></div>
+      <div id="viewerNote" class="viewer-note"></div>
+      <div class="viewer-hint">Экран не погаснет, пока карта открыта. Поднесите штрихкод к сканеру.</div>
+    </div>
+  </div>
+
+  <!-- Форма добавления/редактирования -->
+  <div id="sheet" class="overlay hidden">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-head">
+        <h2 id="sheetTitle">Новая карта</h2>
+        <button id="sheetClose" class="icon-btn" type="button" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <form id="cardForm" autocomplete="off" novalidate>
+        <input type="hidden" id="fId">
+        <div class="field-head">Магазин <span class="opt">выберите из списка или введите свой</span></div>
+        <div class="combo" id="storeCombo">
+          <div class="combo-input-wrap">
+            <input id="fName" type="text" maxlength="40" required placeholder="Начните вводить название магазина" autocomplete="off" autocapitalize="words" role="combobox" aria-expanded="false" aria-controls="storeList" aria-autocomplete="list">
+            <button type="button" id="storeToggle" class="combo-toggle" aria-label="Открыть список магазинов" aria-controls="storeList" aria-expanded="false" tabindex="-1">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </div>
+          <div id="storeList" class="combo-list hidden" role="listbox" aria-label="Магазины по алфавиту"></div>
+        </div>
+
+        <label class="field">Номер карты или штрихкод
+          <div class="input-row">
+            <input id="fNumber" type="text" inputmode="text" maxlength="64" required placeholder="Цифры или код со штрихкода" autocomplete="off" autocapitalize="characters" spellcheck="false" autocorrect="off">
+            <button type="button" id="scanBtn" class="ghost hidden">Сканировать</button>
+          </div>
+        </label>
+
+        <label class="field">Формат штрихкода
+          <select id="fFormat">
+            <option value="auto">Авто (определить по номеру)</option>
+            <option value="CODE128">Code 128 — универсальный</option>
+            <option value="EAN13">EAN-13</option>
+            <option value="EAN8">EAN-8</option>
+            <option value="UPC">UPC-A</option>
+            <option value="CODE39">Code 39</option>
+            <option value="ITF14">ITF-14</option>
+            <option value="QR">QR-код</option>
+          </select>
+        </label>
+
+        <div id="previewWrap" class="preview">
+          <div id="preview"></div>
+        </div>
+        <div id="previewCaption" class="preview-caption">Введите номер, чтобы увидеть штрихкод</div>
+
+        <label class="field">Заметка <span class="opt">необязательно</span>
+          <input id="fNote" type="text" maxlength="80" placeholder="Например, семейная карта">
+        </label>
+
+        <div class="colors-row">
+          <span class="colors-label">Цвет карты</span>
+          <div id="colors" class="colors" role="group" aria-label="Цвет карты"></div>
+        </div>
+
+        <label class="check">
+          <input type="checkbox" id="fFav">
+          <span>Показывать в избранном</span>
+        </label>
+
+        <div class="form-actions">
+          <button type="button" id="cancelBtn" class="ghost">Отмена</button>
+          <button type="submit" id="cardSaveBtn" class="primary">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Меню -->
+  <div id="menu" class="overlay hidden">
+    <div class="sheet menu-sheet" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+      <div class="sheet-head">
+        <h2 id="menuTitle">Меню</h2>
+        <button id="menuClose" class="icon-btn" type="button" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="menuStats" class="menu-stats"></div>
+      <button id="menuInstall" type="button" class="menu-item">
+        <span class="menu-item-title">Установить на телефон</span>
+        <span class="menu-item-sub" id="menuInstallSub">Иконка на главном экране</span>
+      </button>
+      <button id="exportBtn" type="button" class="menu-item">
+        <span class="menu-item-title">Экспорт карт</span>
+        <span class="menu-item-sub">Сохранить резервную копию в файл</span>
+      </button>
+      <button id="importBtn" type="button" class="menu-item">
+        <span class="menu-item-title">Импорт карт</span>
+        <span class="menu-item-sub">Восстановить из файла резервной копии</span>
+      </button>
+      <input type="file" id="importFile" accept="application/json,.json" class="hidden">
+      <p class="menu-note">Карты хранятся только на этом устройстве и не отправляются в интернет. Работает без сети.</p>
+      <p id="menuVersion" class="menu-version"></p>
+    </div>
+  </div>
+
+  <!-- Сканер камеры -->
+  <div id="scanner" class="scanner hidden" role="dialog" aria-modal="true" aria-label="Сканирование штрихкода">
+    <button id="scanClose" class="scan-close" type="button" aria-label="Закрыть сканер">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <video id="scanVideo" playsinline muted></video>
+    <canvas id="scanCanvas" class="hidden"></canvas>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <p id="scanHint" class="scan-hint">Наведите камеру на штрихкод карты</p>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="vendor/JsBarcode.all.min.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script src="presets.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
