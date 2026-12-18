@@ -1,0 +1,15 @@
+# зависимости и системный мусор
+node_modules/
+*.log
+
+# локальное окружение
+.env
+.env.*
+
+# служебные файлы ОС и редакторов
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
