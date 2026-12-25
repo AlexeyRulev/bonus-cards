@@ -74,6 +74,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // Страница политики конфиденциальности не часть приложения — отдаём её напрямую из сети
+  if (url.pathname.endsWith('/privacy.html')) return;
+
   if (req.mode === 'navigate') {
     // Навигация: сначала мгновенно отдаём сохранённую страницу (работает и без сети, и при слабом сигнале),
     // свежую версию в фоне скачиваем и кладём в кэш для следующего открытия.

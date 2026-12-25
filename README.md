@@ -25,6 +25,8 @@
 - Пакет: `ru.alexeyrulev.bonuscards`, minSdk 26, targetSdk 35.
 - Сборка: `cd android && ./gradlew :core:test :app:assembleDebug` (нужны JDK 17 и Android SDK 35).
 - Подробности (структура, ключ подписи, GitHub Actions, публикация в RuStore, политика конфиденциальности) — в [android/README.md](android/README.md).
+- Политика конфиденциальности: https://alexeyrulev.github.io/bonus-cards/privacy.html
+- Контакт разработчика: leha.rulev.03@inbox.ru
 
 ## Установка на телефон
 
@@ -43,6 +45,7 @@ app.js                — вся логика приложения (один IIF
 presets.js            — шаблоны магазинов (window.CARD_PRESETS)
 manifest.webmanifest  — манифест PWA
 sw.js                 — Service Worker (офлайн-кэш)
+privacy.html          — политика конфиденциальности (для RuStore и сайта)
 vendor/               — библиотеки штрихкодов (JsBarcode, qrcode)
 icons/                — иконки приложения
 android/              — нативное Android-приложение (Kotlin + Compose, без интернета)
