@@ -966,6 +966,8 @@
   }
 
   function submitForm() {
+    // Защита от повторной отправки: форма уже закрыта — карта уже сохранена
+    if (el.sheet.classList.contains('hidden')) return;
     const name = el.fName.value.trim().replace(/\s+/g, ' ');
     const number = cleanNumber(el.fNumber.value);
     const selected = el.fFormat.value;
@@ -1360,11 +1362,13 @@
   // Форма
   el.sheetClose.addEventListener('click', closeSheet);
   el.cancelBtn.addEventListener('click', closeSheet);
-  // Отправка формы (работает и с клавиатуры: Enter в поле номера сохраняет карту)
-  el.form.addEventListener('submit', () => {
+  // Отправка формы (работает и с клавиатуры: Enter в поле номера сохраняет карту).
+  // Важно: preventDefault, иначе браузер перезагружает страницу (а без сети — показывает ошибку),
+  // а обработчик клика на кнопке убран, иначе карта сохранялась бы дважды.
+  el.form.addEventListener('submit', (e) => {
+    e.preventDefault();
     submitForm();
   });
-  el.cardSaveBtn.addEventListener('click', () => submitForm());
   el.fNumber.addEventListener('input', () => { markField(el.fNumber, false); schedulePreview(); });
   el.fNumber.addEventListener('paste', () => setTimeout(() => schedulePreview(true), 0));
   el.fName.addEventListener('input', () => markField(el.fName, false));
