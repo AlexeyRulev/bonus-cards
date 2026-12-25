@@ -1,16 +1,17 @@
 # AGENTS.md — памятка для ИИ-агентов
 
-Проект: PWA «Бонусные карты» (статический сайт без сборки).
+Проект: PWA «Бонусные карты» (статический сайт без сборки) + нативное Android-приложение на Kotlin + Jetpack Compose.
 Репозиторий: `https://github.com/AlexeyRulev/bonus-cards` (публичный).
 Живой сайт: `https://alexeyrulev.github.io/bonus-cards/` (GitHub Pages, ветка `main`, папка `/`).
-Текущая версия: **1.1**.
+Текущая версия сайта: **1.1**. Android-приложение: **1.0.0** (папка `android/`).
 
 ## Как продолжить работу
 
 1. Клонируйте репозиторий: `git clone https://github.com/AlexeyRulev/bonus-cards.git`.
-2. Сборка не нужна: чистые HTML/CSS/JS. Открывайте `index.html` или поднимите локальный сервер (`python -m http.server`, `npx serve .`).
+2. Сайт: сборка не нужна, чистые HTML/CSS/JS. Открывайте `index.html` или поднимите локальный сервер (`python -m http.server`, `npx serve .`).
 3. Для проверки Service Worker/установки/камеры нужен `localhost` или HTTPS.
-4. После изменений закоммитьте и запушьте в `main` — GitHub Pages пересоберёт сайт сам (1–2 минуты). Файл workflow не нужен.
+4. Android: `cd android && ./gradlew :core:test :app:assembleDebug` (нужны JDK 17 и Android SDK 35). Подробности — в `android/README.md`.
+5. После изменений закоммитьте и запушьте в `main` — GitHub Pages пересоберёт сайт сам (1–2 минуты), а workflow `Android` соберёт debug APK. Release APK/AAB собираются на теге `v*`.
 
 ## Карта файлов
 
@@ -30,6 +31,12 @@
 - `sw.js` — Service Worker: кэш `bonus-cards-v2`, список `ASSETS`.
 - `vendor/` — `JsBarcode.all.min.js`, `qrcode.js` (локальные, без CDN — важно для офлайна).
 - `icons/` — PNG-иконки.
+- `android/` — нативное Android-приложение (Kotlin + Compose, без WebView, без разрешения `INTERNET`).
+  - `android/core/` — чистый Kotlin/JVM: `Models.kt` (модели, поиск, сортировка, подписи), `StorePresets.kt` (39 магазинов, синхронизируется тестом с `presets.js`), `BarcodeResolver.kt` (порт `resolveCode`), `BarcodeEncoder.kt` (ZXing), `CardCodec.kt` (хранение, экспорт/импорт, слияние), `LumaRotator.kt` (поворот кадра для сканера). 38 JUnit-тестов: `./gradlew :core:test`.
+  - `android/app/` — Compose UI: `MainActivity.kt`, `BonusCardsApp.kt` (оверлеи, SAF-экспорт/импорт, тосты), `CardsViewModel.kt`, `data/CardStorage.kt` (`filesDir/cards.json`), `ui/` (`MainScreen`, `CardFormOverlay`, `ViewerOverlay`, `MenuOverlay`, `ScannerOverlay`, `BarcodeView`, `Components`, `Theme`, `SystemUi`, `BonusCardsApp`).
+  - `android/README.md` — сборка, ключ подписи, RuStore, приватность.
+  - `android/app/build.gradle.kts` — версия из `-PappVersionName` / `-PappVersionCode`; подпись релиза из переменных окружения `ANDROID_KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+- `.github/workflows/android.yml` — CI: тесты + debug APK на push в `main`, подписанные release APK/AAB и GitHub Release на тег `v*`.
 - `README.md`, `CHANGELOG.md`, этот файл.
 
 ## Важные правила и грабли
@@ -45,6 +52,17 @@
 8. **Тексты и язык** — русский, UTF-8 (файлы с кириллицей сохранять в UTF-8 без BOM).
 9. **Внешние зависимости** — только локальные файлы в `vendor/`.
 10. Секретов в репозитории нет и быть не должно.
+
+## Android-приложение: правила и грабли
+
+1. **Нет `INTERNET` в манифесте.** Не добавлять разрешение `INTERNET`, сетевые библиотеки, аналитику, рекламу, внешние CDN, сервисы Google Play (включая ML Kit). Только `CAMERA` и локальные зависимости (ZXing, CameraX). Проверка: `aapt dump permissions <apk>` или `apkanalyzer manifest permissions <apk>`.
+2. **Логика — в `core`, UI — в `app`.** Резолвер, кодирование, экспорт/импорт и тексты живут в `core` и покрыты JUnit-тестами. При изменении `presets.js` тест `ModelsTest.presetsStayInSyncWithWebsitePresetsJs` упадёт, пока не обновите `StorePresets.kt` (и наоборот).
+3. **Совместимость с сайтом.** Ключ хранения — `filesDir/cards.json` в формате `{app:"bonus-cards", version:1, cards:[...]}` с `id`/`createdAt`/`updatedAt`; экспорт — без служебных полей (`name, number, format, note, color, fav`). Формат резервной копии и тексты сообщений должны совпадать с `app.js`.
+4. **UX формы как на сайте.** Список магазинов не открывается на фокус/клик поля — только стрелка (полный список) и ввод текста (фильтр). Порядок полей: магазин → номер → заметка → цвет → избранное → формат → превью → кнопки. При редактировании цвет и избранное скрыты. Сохранение срабатывает один раз (защита от двойного тапа — форма закрывается после сохранения).
+5. **Клавиатура/тесты на Windows.** Путь с кириллицей или пробелами ломает загрузку тестовых классов JUnit — запускайте Gradle через ASCII-путь (junction: `mklink /J C:\temp\proj "…\Проект по умолчанию"`).
+6. **Ключ подписи.** `android/keystore/` в `.gitignore`; `release.jks` и `keystore.properties` не коммитить. Секреты GitHub Actions: `ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Потеря ключа = невозможность обновить приложение в RuStore.
+7. **Workflow.** Для пуша `.github/workflows/*` токену `gh` нужен scope `workflow` (`gh auth refresh -h github.com -s workflow`).
+8. **Версия Android-приложения.** При релизе ставьте тег `vX.Y.Z`; на теге workflow собирает подписанные APK/AAB и создаёт GitHub Release. Номер сборки (`versionCode`) = `github.run_number`.
 
 ## Проверка перед коммитом
 

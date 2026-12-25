@@ -18,6 +18,14 @@
 - Сканирование штрихкода камерой (в браузерах, поддерживающих BarcodeDetector)
 - Данные хранятся только на устройстве пользователя и никуда не отправляются
 
+## Нативное Android-приложение
+
+В папке `android/` — нативное приложение на Kotlin + Jetpack Compose (без WebView). Полностью офлайн: в манифесте **нет разрешения `INTERNET`**, единственное разрешение — камера для сканера (необязательно). Функции те же, что у сайта: карты, поиск, фильтры, избранное, 39 шаблонов магазинов, штрихкоды и QR (ZXing), полноэкранный просмотр, офлайн-сканер (CameraX + ZXing), экспорт/импорт резервной копии через системный выбор файлов (SAF). Резервные копии сайта и приложения взаимозаменяемы.
+
+- Пакет: `ru.alexeyrulev.bonuscards`, minSdk 26, targetSdk 35.
+- Сборка: `cd android && ./gradlew :core:test :app:assembleDebug` (нужны JDK 17 и Android SDK 35).
+- Подробности (структура, ключ подписи, GitHub Actions, публикация в RuStore, политика конфиденциальности) — в [android/README.md](android/README.md).
+
 ## Установка на телефон
 
 1. Откройте сайт на телефоне.
@@ -37,6 +45,8 @@ manifest.webmanifest  — манифест PWA
 sw.js                 — Service Worker (офлайн-кэш)
 vendor/               — библиотеки штрихкодов (JsBarcode, qrcode)
 icons/                — иконки приложения
+android/              — нативное Android-приложение (Kotlin + Compose, без интернета)
+.github/workflows/    — CI для Android (debug APK на push, release APK/AAB на тег v*)
 README.md             — описание проекта
 AGENTS.md             — памятка для ИИ-агентов и разработчиков
 CHANGELOG.md          — история изменений
