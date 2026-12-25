@@ -1,5 +1,5 @@
 /* Service worker: офлайн-режим для «Бонусных карт» */
-const CACHE = 'bonus-cards-v1';
+const CACHE = 'bonus-cards-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -18,7 +18,8 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
+      // cache: 'reload' — забираем свежие файлы с сервера, даже если в HTTP-кэше браузера лежит старая версия
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -31,17 +32,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Навигация: сначала сеть (чтобы всегда получать свежий index.html), офлайн — из кэша
-async function handleNavigate(request) {
+async function cachedNavigation() {
+  return (await caches.match('./index.html')) || (await caches.match('./'));
+}
+
+// Свежая страница из сети: обновляем кэш для следующего запуска
+async function refreshNavigation(request) {
   try {
     const fresh = await fetch(request);
     if (fresh && fresh.ok) {
-      const copy = fresh.clone();
-      caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
+      const cache = await caches.open(CACHE);
+      await cache.put('./index.html', fresh.clone());
     }
     return fresh;
   } catch (e) {
-    return (await caches.match('./index.html')) || (await caches.match(request));
+    return null;
   }
 }
 
@@ -70,7 +75,20 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (req.mode === 'navigate') {
-    event.respondWith(handleNavigate(req));
+    // Навигация: сначала мгновенно отдаём сохранённую страницу (работает и без сети, и при слабом сигнале),
+    // свежую версию в фоне скачиваем и кладём в кэш для следующего открытия.
+    // Если кэша ещё нет (первый визит) — ждём сеть.
+    const network = refreshNavigation(req);
+    event.waitUntil(network);
+    event.respondWith(
+      cachedNavigation().then((cached) => {
+        if (cached) return cached;
+        return network.then((fresh) => fresh || cachedNavigation()).then((res) => res || new Response(
+          'Нет подключения к сети, а сохранённой копии приложения ещё нет. Откройте сайт один раз с интернетом — дальше он заработает офлайн.',
+          { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }
+        ));
+      })
+    );
     return;
   }
   event.respondWith(handleAsset(req));
