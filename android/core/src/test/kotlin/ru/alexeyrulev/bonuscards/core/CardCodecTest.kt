@@ -2,6 +2,7 @@ package ru.alexeyrulev.bonuscards.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -159,5 +160,16 @@ class CardCodecTest {
         val ok = validateDraft("Лента", "4600000000008", "auto")
         assertTrue(ok is DraftValidation.Ok)
         assertEquals("EAN13", (ok as DraftValidation.Ok).resolved?.format)
+    }
+
+    @Test fun findDuplicateByNumberInCodec() {
+        val a = Card(id = "a", name = "Лента", number = "4600000000008")
+        val b = Card(id = "b", name = "Магнит", number = "1234 5678 90123")
+        val c = Card(id = "c", name = "Копия", number = "4600 000 000 008")
+        assertEquals("a", CardCodec.findDuplicateByNumber(listOf(a, c), "4600 000 000 008")?.id)
+        assertNull(CardCodec.findDuplicateByNumber(listOf(a), "4600000000008", excludeId = a.id))
+        assertEquals("c", CardCodec.findDuplicateByNumber(listOf(a, c), "4600000000008", excludeId = a.id)?.id)
+        assertEquals("b", CardCodec.findDuplicateByNumber(listOf(a, b), "1234567890123")?.id)
+        assertNull(CardCodec.findDuplicateByNumber(listOf(a, b), "4600000000009"))
     }
 }

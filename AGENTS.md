@@ -3,7 +3,7 @@
 Проект: PWA «Бонусные карты» (статический сайт без сборки) + нативное Android-приложение на Kotlin + Jetpack Compose.
 Репозиторий: `https://github.com/AlexeyRulev/bonus-cards` (публичный).
 Живой сайт: `https://alexeyrulev.github.io/bonus-cards/` (GitHub Pages, ветка `main`, папка `/`).
-Текущая версия сайта: **1.2**. Android-приложение: **1.0.0** (папка `android/`; в `main` уже умный поиск, повышенная яркость экрана в просмотре, фонарик и вибрация в сканере для будущего 1.1).
+Текущая версия сайта: **1.2**. Android-приложение: **1.0.0** (папка `android/`; в `main` уже готов весь Android 1.1 — умный поиск, яркость, фонарик, вибрация, отмена удаления, предупреждение о дубликате; осталось поставить тег `v1.1.0`).
 
 ## Как продолжить работу
 
@@ -33,7 +33,7 @@
 - `vendor/` — `JsBarcode.all.min.js`, `qrcode.js` (локальные, без CDN — важно для офлайна).
 - `icons/` — PNG-иконки.
 - `android/` — нативное Android-приложение (Kotlin + Compose, без WebView, без разрешения `INTERNET`).
-  - `android/core/` — чистый Kotlin/JVM: `Models.kt` (модели, поиск, сортировка, подписи), `SmartSearch.kt` (умный поиск: транслит, визуальные двойники, раскладка), `StorePresets.kt` (39 магазинов, синхронизируется тестом с `presets.js`), `BarcodeResolver.kt` (порт `resolveCode`), `BarcodeEncoder.kt` (ZXing), `CardCodec.kt` (хранение, экспорт/импорт, слияние), `LumaRotator.kt` (поворот кадра для сканера). 43 JUnit-теста: `./gradlew :core:test`.
+  - `android/core/` — чистый Kotlin/JVM: `Models.kt` (модели, поиск, сортировка, подписи, `findDuplicateByNumber`), `SmartSearch.kt` (умный поиск: транслит, визуальные двойники, раскладка), `StorePresets.kt` (39 магазинов, синхронизируется тестом с `presets.js`), `BarcodeResolver.kt` (порт `resolveCode`), `BarcodeEncoder.kt` (ZXing), `CardCodec.kt` (хранение, экспорт/импорт, слияние), `LumaRotator.kt` (поворот кадра для сканера). 45 JUnit-тестов: `./gradlew :core:test`.
   - `android/app/` — Compose UI: `MainActivity.kt`, `BonusCardsApp.kt` (оверлеи, SAF-экспорт/импорт, тосты), `CardsViewModel.kt`, `data/CardStorage.kt` (`filesDir/cards.json`), `ui/` (`MainScreen`, `CardFormOverlay`, `ViewerOverlay`, `MenuOverlay`, `ScannerOverlay`, `BarcodeView`, `Components`, `Theme`, `SystemUi`, `BonusCardsApp`).
   - `android/README.md` — сборка, ключ подписи, RuStore, приватность.
   - `android/app/build.gradle.kts` — версия из `-PappVersionName` / `-PappVersionCode`; подпись релиза из переменных окружения `ANDROID_KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
@@ -69,6 +69,7 @@
 8. **Версия Android-приложения.** При релизе ставьте тег `vX.Y.Z`; на теге workflow собирает подписанные APK/AAB и создаёт GitHub Release. Номер сборки (`versionCode`) = `github.run_number`.
 9. **Яркость в просмотре карты.** `ViewerOverlay` вызывает `KeepScreenOn()` и `KeepScreenBright()` (`SystemUi.kt`). Яркость окна (`WindowManager.LayoutParams.screenBrightness`) поднимается до 1.0 и обязательно восстанавливается в `onDispose`; системную яркость не трогаем (без разрешения `WRITE_SETTINGS`). На сайте браузер управлять яркостью не умеет — это только Android.
 10. **Фонарик и вибрация в сканере.** `ScannerOverlay` получает `Camera` от CameraX и включает/выключает вспышку через `cameraControl.enableTorch(on)`; кнопка фонарика показывается только при `cameraInfo.hasFlashUnit()`, при закрытии сканера вспышка гасится. Вибрация — `Vibrator`/`VibratorManager` с `VibrationEffect.createOneShot(60)` (разрешение `VIBRATE` не нужно); ошибки вспышки и вибрации глушим, чтобы сканирование не прерывалось.
+11. **Отмена удаления и предупреждение о дубликате.** `CardsViewModel.deleteCardReturning` / `restoreCard` — удаление с возвратом карты; тост с кнопкой («Вернуть») живёт `UNDO_TOAST_DURATION_MS` (5 с) вместо обычных 2,8 с. Дубликат ищет `findDuplicateByNumber(cards, number, excludeId)` (без пробелов/дефисов/скобок, регистр не важен; при редактировании `excludeId` = `editingId`); предупреждение показывается **после** успешного сохранения и ничего не блокирует.
 
 ## Проверка перед коммитом
 

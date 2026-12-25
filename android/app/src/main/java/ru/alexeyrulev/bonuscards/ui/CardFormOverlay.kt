@@ -86,8 +86,10 @@ import ru.alexeyrulev.bonuscards.core.BarcodeEncoder
 import ru.alexeyrulev.bonuscards.core.BarcodeResolver
 import ru.alexeyrulev.bonuscards.core.CARD_COLORS
 import ru.alexeyrulev.bonuscards.core.CARD_FORMATS
+import ru.alexeyrulev.bonuscards.core.Card
 import ru.alexeyrulev.bonuscards.core.CardDraft
 import ru.alexeyrulev.bonuscards.core.DraftValidation
+import ru.alexeyrulev.bonuscards.core.duplicateNumberWarning
 import ru.alexeyrulev.bonuscards.core.EncodeResult
 import ru.alexeyrulev.bonuscards.core.FORMAT_HINTS
 import ru.alexeyrulev.bonuscards.core.FORMAT_NAMES
@@ -122,6 +124,7 @@ fun CardFormOverlay(
     onClose: () -> Unit,
     onToast: (String) -> Unit,
     onSave: (CardDraft) -> Boolean,
+    findDuplicate: (number: String) -> Card? = { null },
 ) {
     val isEditing = config.editingId != null
 
@@ -308,8 +311,14 @@ fun CardFormOverlay(
                     color = currentColor,
                     fav = fav,
                 )
-                if (!onSave(draft)) {
+                val duplicate = findDuplicate(number)
+                val editedId = config.editingId
+                val saved = onSave(draft)
+                if (!saved) {
                     onToast("Не удалось сохранить карту: проверьте свободное место")
+                } else if (duplicate != null && duplicate.id != editedId) {
+                    // Не блокируем сохранение — просто предупреждаем после успешного сохранения.
+                    onToast(duplicateNumberWarning(duplicate))
                 }
             }
         }

@@ -77,6 +77,25 @@ class CardsViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** Удаляет карту и возвращает её копию (всё на месте — можно предложить «Вернуть»). */
+    fun deleteCardReturning(id: String): Card? {
+        val removed = cards.firstOrNull { it.id == id } ?: return null
+        return if (deleteCard(id)) removed else null
+    }
+
+    /** Карта с тем же номером среди сохранённых (сама редактируемая карта не считается). */
+    fun findDuplicateByNumber(number: String, excludeId: String? = null): Card? =
+        ru.alexeyrulev.bonuscards.core.findDuplicateByNumber(cards, number, excludeId)
+
+    /** Возвращает удалённую карту (кнопка «Вернуть»). Если она уже есть — считаем успехом. */
+    fun restoreCard(card: Card): Boolean {
+        if (cards.any { it.id == card.id }) return true
+        val next = cards + card
+        if (!storage.save(next)) return false
+        cards = next
+        return true
+    }
+
     fun toggleFav(id: String): Boolean {
         val next = cards.map { if (it.id == id) it.copy(fav = !it.fav) else it }
         if (!storage.save(next)) return false

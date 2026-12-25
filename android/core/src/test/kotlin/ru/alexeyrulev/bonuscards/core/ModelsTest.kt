@@ -53,6 +53,31 @@ class ModelsTest {
         assertFalse(cardMatches(card, "460", CardFilter.OTHER))
     }
 
+    @Test fun duplicateNumberWarning() {
+        val lenta = Card(id = "1", name = "Лента", number = "4600000000008")
+        val ozon = Card(id = "2", name = "Озон", number = "1234567890123")
+        val cards = listOf(lenta, ozon)
+
+        // Номер с пробелами/дефисами и в другом регистре — тоже дубликат.
+        assertEquals(lenta.id, findDuplicateByNumber(cards, "4600 000 000 008")?.id)
+        assertEquals(lenta.id, findDuplicateByNumber(cards, "4600-000-000-008")?.id)
+        assertEquals(ozon.id, findDuplicateByNumber(cards, "1234 5678 90123")?.id)
+        assertNull(findDuplicateByNumber(cards, "9999999999999"))
+        assertNull(findDuplicateByNumber(cards, ""))
+
+        // При редактировании сама карта не считается дубликатом.
+        assertNull(findDuplicateByNumber(cards, "4600 000 000 008", excludeId = lenta.id))
+        assertEquals(ozon.id, findDuplicateByNumber(cards, "1234 5678 90123", excludeId = lenta.id)?.id)
+
+        // Для QR-кода с буквами регистр не важно.
+        val url = Card(id = "3", name = "Сайт", number = "https://Example.com/Card")
+        assertEquals(url.id, findDuplicateByNumber(listOf(url), "https://example.com/card")?.id)
+
+        val warning = duplicateNumberWarning(lenta)
+        assertTrue(warning.contains("Лента"))
+        assertTrue(warning.contains("номером"))
+    }
+
     @Test fun sortingFavoritesFirstThenAlphabetically() {
         val cards = listOf(
             Card(id = "1", name = "Магнит", number = "1"),

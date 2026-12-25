@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,9 +44,17 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private const val MAX_IMPORT_BYTES = 2 * 1024 * 1024
-private const val APP_VERSION_LABEL = "Бонусные карты · версия 1.0"
+private const val APP_VERSION_LABEL = "Бонусные карты · версия 1.1"
 
-private data class ToastMessage(val id: Int, val text: String)
+private data class ToastMessage(
+    val id: Int,
+    val text: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
+)
+
+private const val TOAST_DURATION_MS = 2800L
+private const val UNDO_TOAST_DURATION_MS = 5000L
 
 private sealed interface ReadResult {
     data class Ok(val text: String) : ReadResult
@@ -69,10 +80,17 @@ fun BonusCardsApp(vm: CardsViewModel) {
         toastMessage = ToastMessage(toastSeq, message)
     }
 
+    // Тост с кнопкой действия (например, «Вернуть» после удаления) живёт дольше.
+    val showUndoToast: (String, String, () -> Unit) -> Unit = { message, actionLabel, onAction ->
+        toastSeq += 1
+        toastMessage = ToastMessage(toastSeq, message, actionLabel = actionLabel, onAction = onAction)
+    }
+
     val currentToast = toastMessage
     LaunchedEffect(currentToast?.id) {
         if (currentToast != null) {
-            delay(2800)
+            val duration = if (currentToast.onAction != null) UNDO_TOAST_DURATION_MS else TOAST_DURATION_MS
+            delay(duration)
             if (toastMessage?.id == currentToast.id) toastMessage = null
         }
     }
@@ -165,9 +183,17 @@ fun BonusCardsApp(vm: CardsViewModel) {
                 },
                 onDelete = {
                     val name = viewerCard.name
-                    if (vm.deleteCard(viewerCard.id)) {
+                    val removed = vm.deleteCardReturning(viewerCard.id)
+                    if (removed != null) {
                         viewerId = null
-                        showToast("Карта «$name» удалена")
+                        showUndoToast("Карта «$name» удалена", "Вернуть") {
+                            toastMessage = null
+                            if (vm.restoreCard(removed)) {
+                                showToast("Карта «$name» возвращена")
+                            } else {
+                                showToast("Не удалось вернуть карту: проверьте свободное место")
+                            }
+                        }
                     } else {
                         showToast("Не удалось сохранить изменения")
                     }
@@ -184,6 +210,7 @@ fun BonusCardsApp(vm: CardsViewModel) {
                 onRequestScanner = { scannerOpen = true },
                 onClose = { formConfig = null },
                 onToast = showToast,
+                findDuplicate = { number -> vm.findDuplicateByNumber(number, activeForm.editingId) },
                 onSave = { draft ->
                     val editingId = activeForm.editingId
                     if (editingId != null) {
@@ -258,13 +285,21 @@ fun BonusCardsApp(vm: CardsViewModel) {
 
         // ---------- Всплывающее сообщение (последним слоем, поверх всех экранов) ----------
         currentToast?.let { toast ->
-            ToastHost(toast = toast, overlayOpen = overlayOpen)
+            ToastHost(
+                toast = toast,
+                overlayOpen = overlayOpen,
+                onAction = {
+                    val callback = toast.onAction
+                    toastMessage = null
+                    callback?.invoke()
+                },
+            )
         }
     }
 }
 
 @Composable
-private fun ToastHost(toast: ToastMessage, overlayOpen: Boolean) {
+private fun ToastHost(toast: ToastMessage, overlayOpen: Boolean, onAction: () -> Unit) {
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     Box(
         modifier = Modifier
@@ -284,15 +319,38 @@ private fun ToastHost(toast: ToastMessage, overlayOpen: Boolean) {
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
             shadowElevation = 12.dp,
         ) {
-            Text(
-                text = toast.text,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 19.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            )
+            Row(
+                modifier = Modifier.padding(
+                    start = 16.dp,
+                    end = if (toast.actionLabel != null) 6.dp else 16.dp,
+                    top = 12.dp,
+                    bottom = 12.dp,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = toast.text,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 19.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (toast.actionLabel != null) {
+                    TextButton(
+                        onClick = onAction,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = toast.actionLabel,
+                            color = Color(0xFFC4B5FD),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
         }
     }
 }

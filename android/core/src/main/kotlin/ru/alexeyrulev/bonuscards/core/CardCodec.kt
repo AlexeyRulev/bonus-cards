@@ -195,6 +195,10 @@ object CardCodec {
         now = now,
     )
 
+    /** Карта с тем же номером (для предупреждения о дубликате); сама редактируемая карта не считается. */
+    fun findDuplicateByNumber(cards: List<Card>, number: String, excludeId: String? = null): Card? =
+        ru.alexeyrulev.bonuscards.core.findDuplicateByNumber(cards, number, excludeId)
+
     /** Редактирование: цвет и избранное сохраняются как у исходной карты (форма их скрывает). */
     fun updateCard(existing: Card, draft: CardDraft, now: Long): Card = existing.copy(
         name = normalizeName(draft.name),

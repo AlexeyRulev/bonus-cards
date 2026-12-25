@@ -199,6 +199,22 @@ fun cardMatches(card: Card, query: String, filter: CardFilter): Boolean {
     }
 }
 
+/**
+ * Ищет карту с таким же номером (с точностью до пробелов и знаков-разделителей),
+ * чтобы предупредить о дубликате. Саму карту ищет [CardCodec.findDuplicateByNumber].
+ */
+fun findDuplicateByNumber(cards: List<Card>, number: String, excludeId: String? = null): Card? {
+    val key = numberKey(number)
+    if (key.isEmpty()) return null
+    return cards.firstOrNull { it.id != excludeId && numberKey(it.number) == key }
+}
+
+/** Сообщение-предупреждение о дубликате номера (с сохранением не мешает). */
+fun duplicateNumberWarning(card: Card): String =
+    "Карта с таким номером уже есть: «${card.name}». При желании измените номер или название."
+
+private fun numberKey(number: String): String = cleanNumber(number).filter { it.isLetterOrDigit() }.lowercase(Locale.ROOT)
+
 private val ruCollator: java.text.Collator = java.text.Collator.getInstance(Locale.forLanguageTag("ru")).apply {
     strength = java.text.Collator.PRIMARY
 }
