@@ -3,7 +3,7 @@
 Проект: PWA «Бонусные карты» (статический сайт без сборки) + нативное Android-приложение на Kotlin + Jetpack Compose.
 Репозиторий: `https://github.com/AlexeyRulev/bonus-cards` (публичный).
 Живой сайт: `https://alexeyrulev.github.io/bonus-cards/` (GitHub Pages, ветка `main`, папка `/`).
-Текущая версия сайта: **1.2**. Android-приложение: **1.0.0** (папка `android/`; в `main` уже умный поиск для будущего 1.1).
+Текущая версия сайта: **1.2**. Android-приложение: **1.0.0** (папка `android/`; в `main` уже умный поиск и повышенная яркость экрана в просмотре для будущего 1.1).
 
 ## Как продолжить работу
 
@@ -67,6 +67,7 @@
 6. **Ключ подписи.** `android/keystore/` в `.gitignore`; `release.jks` и `keystore.properties` не коммитить. Секреты GitHub Actions: `ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Потеря ключа = невозможность обновить приложение в RuStore.
 7. **Workflow.** Для пуша `.github/workflows/*` токену `gh` нужен scope `workflow` (`gh auth refresh -h github.com -s workflow`).
 8. **Версия Android-приложения.** При релизе ставьте тег `vX.Y.Z`; на теге workflow собирает подписанные APK/AAB и создаёт GitHub Release. Номер сборки (`versionCode`) = `github.run_number`.
+9. **Яркость в просмотре карты.** `ViewerOverlay` вызывает `KeepScreenOn()` и `KeepScreenBright()` (`SystemUi.kt`). Яркость окна (`WindowManager.LayoutParams.screenBrightness`) поднимается до 1.0 и обязательно восстанавливается в `onDispose`; системную яркость не трогаем (без разрешения `WRITE_SETTINGS`). На сайте браузер управлять яркостью не умеет — это только Android.
 
 ## Проверка перед коммитом
 

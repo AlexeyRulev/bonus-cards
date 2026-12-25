@@ -45,3 +45,29 @@ fun KeepScreenOn() {
         }
     }
 }
+
+/**
+ * На время показа карты поднимает яркость окна до максимума и возвращает прежнюю
+ * при закрытии — сканеру проще прочитать штрихкод. Системная яркость не меняется,
+ * поэтому разрешение WRITE_SETTINGS не нужно.
+ */
+@Composable
+fun KeepScreenBright() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        val previousBrightness = window?.attributes?.screenBrightness
+        if (window != null) {
+            val attrs = window.attributes
+            attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+            window.attributes = attrs
+        }
+        onDispose {
+            if (window != null && previousBrightness != null) {
+                val attrs = window.attributes
+                attrs.screenBrightness = previousBrightness
+                window.attributes = attrs
+            }
+        }
+    }
+}

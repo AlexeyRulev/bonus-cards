@@ -65,6 +65,7 @@ fun ViewerOverlay(
 ) {
     var confirmDelete by remember(card.id) { mutableStateOf(false) }
     KeepScreenOn()
+    KeepScreenBright()
     BackHandler(onBack = onClose)
     val resolved = remember(card.number, card.format) { BarcodeResolver.resolveForDisplay(card) }
 
@@ -169,7 +170,7 @@ fun ViewerOverlay(
                         )
                     }
                     Text(
-                        text = "Экран не погаснет, пока карта открыта. Поднесите штрихкод к сканеру.",
+                        text = "Экран станет ярче и не погаснет, пока карта открыта. Поднесите штрихкод к сканеру.",
                         color = Color(0xFF8A8F9E),
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
