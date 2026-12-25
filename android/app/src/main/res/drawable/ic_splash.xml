@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Иконка для сплэш-экрана: белая карта с штрихкодом на тёмном фоне -->
+    <path
+        android:pathData="M35,35 H73 A9,9 0 0 1 82,44 V64 A9,9 0 0 1 73,73 H35 A9,9 0 0 1 26,64 V44 A9,9 0 0 1 35,35 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M40,46 V62 M47,46 V62 M55,46 V62 M63,46 V62"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
+</vector>

@@ -1,0 +1,330 @@
+package ru.alexeyrulev.bonuscards.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import ru.alexeyrulev.bonuscards.CardsViewModel
+import ru.alexeyrulev.bonuscards.core.CardFilter
+import ru.alexeyrulev.bonuscards.core.cleanNumber
+import ru.alexeyrulev.bonuscards.core.exportEmptyMessage
+import ru.alexeyrulev.bonuscards.core.normalizeName
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private const val MAX_IMPORT_BYTES = 2 * 1024 * 1024
+private const val APP_VERSION_LABEL = "Бонусные карты · версия 1.0"
+
+private data class ToastMessage(val id: Int, val text: String)
+
+private sealed interface ReadResult {
+    data class Ok(val text: String) : ReadResult
+    data object TooLarge : ReadResult
+    data object Error : ReadResult
+}
+
+@Composable
+fun BonusCardsApp(vm: CardsViewModel) {
+    val context = LocalContext.current
+
+    var viewerId by remember { mutableStateOf<String?>(null) }
+    var formConfig by remember { mutableStateOf<CardFormConfig?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var scannerOpen by remember { mutableStateOf(false) }
+    var scannedValue by remember { mutableStateOf<String?>(null) }
+    var toastMessage by remember { mutableStateOf<ToastMessage?>(null) }
+    var toastSeq by remember { mutableIntStateOf(0) }
+    var pendingExportJson by remember { mutableStateOf<String?>(null) }
+
+    val showToast: (String) -> Unit = { message ->
+        toastSeq += 1
+        toastMessage = ToastMessage(toastSeq, message)
+    }
+
+    val currentToast = toastMessage
+    LaunchedEffect(currentToast?.id) {
+        if (currentToast != null) {
+            delay(2800)
+            if (toastMessage?.id == currentToast.id) toastMessage = null
+        }
+    }
+
+    // ---------- Экспорт и импорт через системный выбор файлов (SAF), без интернета ----------
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val json = pendingExportJson
+        pendingExportJson = null
+        if (uri != null && json != null) {
+            val ok = writeTextToUri(context, uri, json)
+            showToast(if (ok) "Резервная копия сохранена в файл" else "Не удалось сохранить файл")
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            when (val result = readTextFromUri(context, uri, MAX_IMPORT_BYTES)) {
+                is ReadResult.Ok -> showToast(vm.importBackup(result.text).message)
+                ReadResult.TooLarge -> showToast("Файл слишком большой — это не резервная копия")
+                ReadResult.Error -> showToast("Не удалось прочитать файл")
+            }
+        }
+    }
+
+    val viewerCard = viewerId?.let { id -> vm.cards.firstOrNull { it.id == id } }
+    val activeForm = formConfig
+    val overlayOpen = viewerCard != null || activeForm != null || menuOpen || scannerOpen
+    val lightSystemBars = viewerCard != null && activeForm == null && !scannerOpen
+    SetSystemBars(lightIcons = lightSystemBars)
+
+    Box(modifier = Modifier.fillMaxSize().background(BgColor)) {
+        MainScreen(
+            totalCards = vm.cards.size,
+            visibleCards = vm.visibleCards(),
+            query = vm.query,
+            onQueryChange = { vm.query = it },
+            activeFilter = vm.effectiveFilter,
+            favoritesCount = vm.favoritesCount,
+            onFilterChange = { vm.filter = it },
+            onAdd = {
+                menuOpen = false
+                formConfig = CardFormConfig()
+            },
+            onOpenMenu = { menuOpen = true },
+            onOpenCard = { id ->
+                viewerId = id
+            },
+            onToggleFav = { id ->
+                val card = vm.cards.firstOrNull { it.id == id }
+                if (vm.toggleFav(id) && card != null) {
+                    showToast(
+                        if (card.fav) "«${card.name}» убрана из избранного" else "«${card.name}» в избранном",
+                    )
+                } else {
+                    showToast("Не удалось сохранить изменения")
+                }
+            },
+        )
+
+        // ---------- Полноэкранный просмотр карты ----------
+        if (viewerCard != null && activeForm == null) {
+            ViewerOverlay(
+                card = viewerCard,
+                onClose = { viewerId = null },
+                onToggleFav = {
+                    if (vm.toggleFav(viewerCard.id)) {
+                        showToast(
+                            if (viewerCard.fav) "«${viewerCard.name}» убрана из избранного"
+                            else "«${viewerCard.name}» в избранном",
+                        )
+                    } else {
+                        showToast("Не удалось сохранить изменения")
+                    }
+                },
+                onEdit = {
+                    viewerId = null
+                    formConfig = CardFormConfig(
+                        editingId = viewerCard.id,
+                        fromViewer = true,
+                        name = viewerCard.name,
+                        number = viewerCard.number,
+                        format = viewerCard.format,
+                        note = viewerCard.note,
+                        color = viewerCard.color,
+                        fav = viewerCard.fav,
+                    )
+                },
+                onDelete = {
+                    val name = viewerCard.name
+                    if (vm.deleteCard(viewerCard.id)) {
+                        viewerId = null
+                        showToast("Карта «$name» удалена")
+                    } else {
+                        showToast("Не удалось сохранить изменения")
+                    }
+                },
+            )
+        }
+
+        // ---------- Форма добавления/редактирования ----------
+        if (activeForm != null) {
+            CardFormOverlay(
+                config = activeForm,
+                scannedValue = scannedValue,
+                onScanConsumed = { scannedValue = null },
+                onRequestScanner = { scannerOpen = true },
+                onClose = { formConfig = null },
+                onToast = showToast,
+                onSave = { draft ->
+                    val editingId = activeForm.editingId
+                    if (editingId != null) {
+                        val ok = vm.updateCard(editingId, draft)
+                        if (ok) {
+                            formConfig = null
+                            if (activeForm.fromViewer) viewerId = editingId
+                            showToast("Изменения сохранены")
+                        }
+                        ok
+                    } else {
+                        val ok = vm.addCard(draft)
+                        if (ok) {
+                            formConfig = null
+                            showToast("Карта «${normalizeName(draft.name)}» добавлена")
+                        }
+                        ok
+                    }
+                },
+            )
+        }
+
+        // ---------- Меню: экспорт, импорт, приватность ----------
+        if (menuOpen) {
+            MenuOverlay(
+                totalCards = vm.cards.size,
+                favoritesCount = vm.favoritesCount,
+                versionLabel = APP_VERSION_LABEL,
+                onClose = { menuOpen = false },
+                onExport = {
+                    val json = vm.exportJson()
+                    if (json == null) {
+                        showToast(exportEmptyMessage())
+                    } else {
+                        pendingExportJson = json
+                        val stamp = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+                        try {
+                            exportLauncher.launch("bonus-cards-$stamp.json")
+                        } catch (_: Exception) {
+                            pendingExportJson = null
+                            showToast("Не удалось сохранить файл")
+                        }
+                    }
+                },
+                onImport = {
+                    try {
+                        importLauncher.launch(arrayOf("*/*"))
+                    } catch (_: Exception) {
+                        showToast("Не удалось прочитать файл")
+                    }
+                },
+            )
+        }
+
+        // ---------- Сканер камеры поверх формы ----------
+        if (scannerOpen) {
+            ScannerOverlay(
+                onClose = { scannerOpen = false },
+                onScanned = { raw ->
+                    val stripped = raw.replace(Regex("^\\][A-Z]\\d"), "")
+                    val value = cleanNumber(stripped)
+                    if (value.isNotEmpty()) {
+                        scannedValue = value
+                        scannerOpen = false
+                        showToast("Код отсканирован: ${value.take(40)}")
+                    }
+                },
+                onToast = showToast,
+            )
+        }
+
+        // ---------- Всплывающее сообщение (последним слоем, поверх всех экранов) ----------
+        currentToast?.let { toast ->
+            ToastHost(toast = toast, overlayOpen = overlayOpen)
+        }
+    }
+}
+
+@Composable
+private fun ToastHost(toast: ToastMessage, overlayOpen: Boolean) {
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (overlayOpen) insets.calculateTopPadding() + 12.dp else 0.dp,
+                bottom = if (overlayOpen) 0.dp else insets.calculateBottomPadding() + 24.dp,
+            ),
+        contentAlignment = if (overlayOpen) Alignment.TopCenter else Alignment.BottomCenter,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF1C2233).copy(alpha = 0.97f),
+            contentColor = Color.White,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            shadowElevation = 12.dp,
+        ) {
+            Text(
+                text = toast.text,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+private fun readTextFromUri(context: Context, uri: Uri, maxBytes: Int): ReadResult {
+    return try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return ReadResult.TooLarge
+                out.write(buffer, 0, read)
+            }
+            ReadResult.Ok(out.toByteArray().toString(Charsets.UTF_8).trimStart('\uFEFF'))
+        } ?: ReadResult.Error
+    } catch (_: Exception) {
+        ReadResult.Error
+    }
+}
+
+private fun writeTextToUri(context: Context, uri: Uri, text: String): Boolean {
+    return try {
+        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: return false
+        stream.use {
+            it.write(text.toByteArray(Charsets.UTF_8))
+            it.flush()
+        }
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
