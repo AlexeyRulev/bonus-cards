@@ -586,7 +586,6 @@
   let storeActive = -1;      // индекс подсвеченного пункта (для клавиатуры)
   let storeOpen = false;
   let storeShowAll = false;  // список открыт кнопкой-стрелкой — показываем все магазины
-  let storeJustChosen = 0;   // время последнего выбора из списка (чтобы не открывать список сразу заново)
 
   // Сравнение по алфавиту: «ё» приравниваем к «е», как в русских словарях
   function alphaKey(s) {
@@ -711,13 +710,11 @@
     if (!keepColor) currentColor = it.color;
     markField(el.fName, false);
     el.fFormat.value = it.format;
-    storeJustChosen = Date.now();
     closeStoreList();
     syncColors();
     schedulePreview(true);
-    // Возвращаем фокус в поле, чтобы можно было сразу вводить номер
-    el.fName.focus({ preventScroll: true });
-    try { el.fName.setSelectionRange(el.fName.value.length, el.fName.value.length); } catch (e) { /* ignore */ }
+    // Переводим фокус на номер карты — следующий шаг после выбора магазина
+    try { el.fNumber.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
   }
 
   function moveStoreActive(delta) {
@@ -762,28 +759,16 @@
       }
     });
 
-    el.fName.addEventListener('focus', (e) => {
-      // Открываем список сразу при фокусе, если поле пустое или совпадает с выбранным магазином.
-      // Фокус, поставленный программно скриптом (например, после открытия формы), список не открывает.
-      if (!e.isTrusted) return;
-      const v = el.fName.value.trim();
-      if (v && !storeItems.some(s => s.name === v)) return;
-      // после выбора мышью фокус возвращается в поле, но список открывать заново не нужно
-      if (Date.now() - storeJustChosen < 350) return;
-      openStoreList();
-    });
-
-    el.fName.addEventListener('click', () => {
-      // закрытый список открываем; пустое поле — сразу весь алфавит
-      if (!storeOpen) openStoreList(!el.fName.value.trim());
-    });
+    // Список магазинов сам не открывается ни при фокусе, ни при нажатии на поле —
+    // только по стрелке справа или когда пользователь начинает вводить название.
+    // Так на телефоне форма не «прыгает» и не тормозит.
 
     el.fName.addEventListener('input', () => {
       if (!el.fName.value) {
-        // Поле очистили — показываем весь алфавитный список
+        // Поле очистили — прячем список, чтобы он не раскрывался сам на весь алфавит
         currentPresetName = null;
         storeActive = -1;
-        openStoreList(true, true);
+        closeStoreList();
         return;
       }
       const matched = findStoreByName(el.fName.value);
@@ -800,6 +785,7 @@
         currentPresetName = null;
       }
       storeActive = -1;
+      // Показываем только подходящие под ввод магазины
       openStoreList(false, true);
     });
 
@@ -902,10 +888,8 @@
       // На телефоне для редактирования клавиатуру не форсируем
       if (!card) { try { el.fName.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
       syncStoreSelection();
-      // при открытии новой карты список магазинов открываем, только если поле осталось пустым
-      if (!card && el.fName.value.trim()) closeStoreList();
-      // для редактирования список не нужен, пока пользователь сам не откроет его стрелкой
-      if (card) closeStoreList();
+      // Список магазинов при открытии формы всегда закрыт — откроется только по стрелке или при вводе
+      closeStoreList();
     }, 80);
   }
 
