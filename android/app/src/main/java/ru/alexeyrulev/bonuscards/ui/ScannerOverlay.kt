@@ -5,10 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -17,6 +22,8 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -50,13 +58,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -94,6 +110,9 @@ fun ScannerOverlay(
     }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var cameraAttempt by remember { mutableIntStateOf(0) }
+    var torchOn by remember { mutableStateOf(false) }
+    var hasTorch by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
@@ -129,6 +148,11 @@ fun ScannerOverlay(
                 key(cameraAttempt) {
                     CameraPreview(
                         modifier = Modifier.fillMaxSize(),
+                        torchOn = torchOn,
+                        onTorchAvailability = { available ->
+                            hasTorch = available
+                            if (!available) torchOn = false
+                        },
                         onScanned = onScanned,
                         onCameraError = { message -> cameraError = message.ifBlank { "Камера недоступна" } },
                     )
@@ -146,6 +170,19 @@ fun ScannerOverlay(
                         .padding(start = 24.dp, end = 24.dp, bottom = 42.dp)
                         .fillMaxWidth(),
                 )
+                if (hasTorch) {
+                    TorchButton(
+                        on = torchOn,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            torchOn = !torchOn
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                            .padding(end = 18.dp, bottom = 96.dp),
+                    )
+                }
             } else {
                 ScannerMessagePanel(
                     title = "Не удалось открыть камеру",
@@ -222,6 +259,22 @@ private fun openAppSettings(context: Context) {
     }
 }
 
+/** Короткий отклик вибрацией, когда код распознан (если вибрация не отключена в настройках). */
+fun vibrateOnScan(context: Context) {
+    try {
+        val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        if (vibrator == null || !vibrator.hasVibrator()) return
+        vibrator.vibrate(VibrationEffect.createOneShot(60L, VibrationEffect.DEFAULT_AMPLITUDE))
+    } catch (_: Exception) {
+        // Вибрация недоступна (например, запрещена политикой устройства) — не мешаем сканированию.
+    }
+}
+
 @Composable
 private fun ScannerMessagePanel(
     title: String,
@@ -285,6 +338,64 @@ private fun ScannerMessagePanel(
 }
 
 @Composable
+private fun TorchButton(on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(58.dp)
+            .clip(CircleShape)
+            .background(if (on) Color.White else Color.Black.copy(alpha = 0.45f))
+            .border(
+                width = 1.dp,
+                color = if (on) Color.White else Color.White.copy(alpha = 0.35f),
+                shape = CircleShape,
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = if (on) "Выключить фонарик" else "Включить фонарик"
+                stateDescription = if (on) "Включён" else "Выключен"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        TorchIcon(
+            color = if (on) Color(0xFF111111) else Color.White,
+            modifier = Modifier.size(26.dp),
+        )
+    }
+}
+
+/** Значок фонарика: плафон с лучами и корпус. */
+@Composable
+private fun TorchIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.9.dp.toPx()
+        val headTop = h * 0.26f
+        val headBottom = h * 0.44f
+        // плафон
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.30f, headTop),
+            size = Size(w * 0.40f, headBottom - headTop),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+            style = Stroke(width = stroke),
+        )
+        // корпус
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.38f, headBottom),
+            size = Size(w * 0.24f, h * 0.32f),
+            cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+            style = Stroke(width = stroke),
+        )
+        // лучи
+        drawLine(color, Offset(w * 0.50f, h * 0.04f), Offset(w * 0.50f, h * 0.16f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.14f, h * 0.14f), Offset(w * 0.24f, h * 0.22f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.86f, h * 0.14f), Offset(w * 0.76f, h * 0.22f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
 private fun ScanFrame() {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val frameWidth: Dp = minOf(maxWidth * 0.86f, 460.dp)
@@ -317,6 +428,8 @@ private fun ScanFrame() {
 
 @Composable
 private fun CameraPreview(
+    torchOn: Boolean,
+    onTorchAvailability: (Boolean) -> Unit,
     onScanned: (String) -> Unit,
     onCameraError: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -331,6 +444,22 @@ private fun CameraPreview(
     }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+    val cameraRef = remember { mutableStateOf<Camera?>(null) }
+
+    // Включение/выключение вспышки: фонарик есть не у каждой камеры.
+    LaunchedEffect(torchOn, cameraRef.value) {
+        val camera = cameraRef.value ?: return@LaunchedEffect
+        val available = camera.cameraInfo.hasFlashUnit()
+        if (!available) {
+            onTorchAvailability(false)
+            return@LaunchedEffect
+        }
+        try {
+            camera.cameraControl.enableTorch(torchOn)
+        } catch (_: Exception) {
+            onTorchAvailability(false)
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         var active = true
@@ -361,12 +490,14 @@ private fun CameraPreview(
                         },
                     )
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
+                    val camera = cameraProvider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
                         preview,
                         analysis,
                     )
+                    cameraRef.value = camera
+                    onTorchAvailability(camera.cameraInfo.hasFlashUnit())
                 } catch (e: Exception) {
                     if (active) {
                         active = false
@@ -379,6 +510,12 @@ private fun CameraPreview(
 
         onDispose {
             active = false
+            try {
+                cameraRef.value?.cameraControl?.enableTorch(false)
+            } catch (_: Exception) {
+                // вспышка уже недоступна
+            }
+            cameraRef.value = null
             try {
                 provider?.unbindAll()
             } catch (_: Exception) {

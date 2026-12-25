@@ -246,6 +246,7 @@ fun BonusCardsApp(vm: CardsViewModel) {
                     val stripped = raw.replace(Regex("^\\][A-Z]\\d"), "")
                     val value = cleanNumber(stripped)
                     if (value.isNotEmpty()) {
+                        vibrateOnScan(context)
                         scannedValue = value
                         scannerOpen = false
                         showToast("Код отсканирован: ${value.take(40)}")

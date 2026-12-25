@@ -3,7 +3,7 @@
 Проект: PWA «Бонусные карты» (статический сайт без сборки) + нативное Android-приложение на Kotlin + Jetpack Compose.
 Репозиторий: `https://github.com/AlexeyRulev/bonus-cards` (публичный).
 Живой сайт: `https://alexeyrulev.github.io/bonus-cards/` (GitHub Pages, ветка `main`, папка `/`).
-Текущая версия сайта: **1.2**. Android-приложение: **1.0.0** (папка `android/`; в `main` уже умный поиск и повышенная яркость экрана в просмотре для будущего 1.1).
+Текущая версия сайта: **1.2**. Android-приложение: **1.0.0** (папка `android/`; в `main` уже умный поиск, повышенная яркость экрана в просмотре, фонарик и вибрация в сканере для будущего 1.1).
 
 ## Как продолжить работу
 
@@ -68,6 +68,7 @@
 7. **Workflow.** Для пуша `.github/workflows/*` токену `gh` нужен scope `workflow` (`gh auth refresh -h github.com -s workflow`).
 8. **Версия Android-приложения.** При релизе ставьте тег `vX.Y.Z`; на теге workflow собирает подписанные APK/AAB и создаёт GitHub Release. Номер сборки (`versionCode`) = `github.run_number`.
 9. **Яркость в просмотре карты.** `ViewerOverlay` вызывает `KeepScreenOn()` и `KeepScreenBright()` (`SystemUi.kt`). Яркость окна (`WindowManager.LayoutParams.screenBrightness`) поднимается до 1.0 и обязательно восстанавливается в `onDispose`; системную яркость не трогаем (без разрешения `WRITE_SETTINGS`). На сайте браузер управлять яркостью не умеет — это только Android.
+10. **Фонарик и вибрация в сканере.** `ScannerOverlay` получает `Camera` от CameraX и включает/выключает вспышку через `cameraControl.enableTorch(on)`; кнопка фонарика показывается только при `cameraInfo.hasFlashUnit()`, при закрытии сканера вспышка гасится. Вибрация — `Vibrator`/`VibratorManager` с `VibrationEffect.createOneShot(60)` (разрешение `VIBRATE` не нужно); ошибки вспышки и вибрации глушим, чтобы сканирование не прерывалось.
 
 ## Проверка перед коммитом
 
