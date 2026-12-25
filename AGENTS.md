@@ -3,7 +3,7 @@
 Проект: PWA «Бонусные карты» (статический сайт без сборки) + нативное Android-приложение на Kotlin + Jetpack Compose.
 Репозиторий: `https://github.com/AlexeyRulev/bonus-cards` (публичный).
 Живой сайт: `https://alexeyrulev.github.io/bonus-cards/` (GitHub Pages, ветка `main`, папка `/`).
-Текущая версия сайта: **1.1**. Android-приложение: **1.0.0** (папка `android/`).
+Текущая версия сайта: **1.2**. Android-приложение: **1.0.0** (папка `android/`; в `main` уже умный поиск для будущего 1.1).
 
 ## Как продолжить работу
 
@@ -20,19 +20,20 @@
 - `app.js` — вся логика в одном IIFE (`'use strict'`), без модулей и сборки.
   - Хранилище: `loadCards` / `saveCards` → `localStorage['bonus-cards-v1']`, `normalizeCard`, `uid`.
   - Штрихкоды: `resolveCode` (определение формата), `renderBarcode` / `renderQr`, `updatePreview`.
-  - Список карт: `matchesFilter`, `visibleCards`, `render`, `buildTile`.
+  - Список карт: `matchesFilter` (включая умный поиск), `visibleCards`, `render`, `buildTile`.
   - Комбобокс магазинов: `setupStoreCombo`, `openStoreList`, `chooseStore`, `filterStores`, `findStoreByName`, `syncStoreSelection`.
+  - Умный поиск: `smartFold`, `smartKeys`, `smartMatches`, `smartStartsWith`, `smartExact`, `smartSpan` (раскладка QWERTY↔ЙЦУКЕН, латиница↔кириллица, визуальные двойники букв и цифр). Дублирует `SmartSearch.kt`.
   - Форма: `openSheet`, `closeSheet`, `submitForm`.
   - Просмотр: `openViewer`, `closeViewer`, `toggleFav`, wake lock.
   - Меню/установка/экспорт/импорт: `openMenuPanel`, `doInstall`, `exportCards`, `importFromText`.
   - Сканер: `openScanner`, `scanLoop`, `finishScan`.
 - `presets.js` — `window.CARD_PRESETS`: массив `{ name, color, format }`; сортировка по алфавиту в `app.js` (`alphaKey`, «ё» → «е»).
 - `manifest.webmanifest` — PWA-манифест (`display: standalone`, иконки).
-- `sw.js` — Service Worker: кэш `bonus-cards-v2`, список `ASSETS`.
+- `sw.js` — Service Worker: кэш `bonus-cards-v3`, список `ASSETS`; навигация на `privacy.html` не перехватывается.
 - `vendor/` — `JsBarcode.all.min.js`, `qrcode.js` (локальные, без CDN — важно для офлайна).
 - `icons/` — PNG-иконки.
 - `android/` — нативное Android-приложение (Kotlin + Compose, без WebView, без разрешения `INTERNET`).
-  - `android/core/` — чистый Kotlin/JVM: `Models.kt` (модели, поиск, сортировка, подписи), `StorePresets.kt` (39 магазинов, синхронизируется тестом с `presets.js`), `BarcodeResolver.kt` (порт `resolveCode`), `BarcodeEncoder.kt` (ZXing), `CardCodec.kt` (хранение, экспорт/импорт, слияние), `LumaRotator.kt` (поворот кадра для сканера). 38 JUnit-тестов: `./gradlew :core:test`.
+  - `android/core/` — чистый Kotlin/JVM: `Models.kt` (модели, поиск, сортировка, подписи), `SmartSearch.kt` (умный поиск: транслит, визуальные двойники, раскладка), `StorePresets.kt` (39 магазинов, синхронизируется тестом с `presets.js`), `BarcodeResolver.kt` (порт `resolveCode`), `BarcodeEncoder.kt` (ZXing), `CardCodec.kt` (хранение, экспорт/импорт, слияние), `LumaRotator.kt` (поворот кадра для сканера). 43 JUnit-теста: `./gradlew :core:test`.
   - `android/app/` — Compose UI: `MainActivity.kt`, `BonusCardsApp.kt` (оверлеи, SAF-экспорт/импорт, тосты), `CardsViewModel.kt`, `data/CardStorage.kt` (`filesDir/cards.json`), `ui/` (`MainScreen`, `CardFormOverlay`, `ViewerOverlay`, `MenuOverlay`, `ScannerOverlay`, `BarcodeView`, `Components`, `Theme`, `SystemUi`, `BonusCardsApp`).
   - `android/README.md` — сборка, ключ подписи, RuStore, приватность.
   - `android/app/build.gradle.kts` — версия из `-PappVersionName` / `-PappVersionCode`; подпись релиза из переменных окружения `ANDROID_KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
@@ -47,18 +48,19 @@
    Кнопка `#cardSaveBtn` имеет `type="submit"`. Обработчик `submit` обязан вызывать `e.preventDefault()`, иначе браузер перезагружает страницу (а без сети показывает ошибку). Нельзя вешать отдельный `click`-обработчик на `#cardSaveBtn` — карта сохранится дважды (именно этот баг был в 1.0).
 2. **Список магазинов не открывается сам.** Он открывается только по кнопке-стрелке `#storeToggle` (полный алфавитный список) или при вводе текста в `#fName` (отфильтрованный список). Не добавляйте открытие на `focus`/`click` поля — на телефоне это тормозит и перекрывает форму.
 3. **Порядок полей формы** (сверху вниз): магазин → номер карты → заметка → цвет карты → «Показывать в избранном» → формат штрихкода → превью → кнопки. При редактировании цвет и чекбокс избранного скрываются.
-4. **Офлайн-кэш.** При изменении любого файла из списка `ASSETS` в `sw.js` обязательно поднимите версию кэша (`bonus-cards-v2` → `v3` и т.д.). Навигация в SW отдаётся из кэша мгновенно, свежая версия догружается в фоне (обновление применится при следующем открытии). Не добавляйте внешние CDN-скрипты/шрифты — приложение должно работать без сети.
-5. **Версия приложения.** При заметных изменениях обновляйте строку в `init()` (`версия 1.1`), `CHANGELOG.md` и шапку этого файла.
+4. **Офлайн-кэш.** При изменении любого файла из списка `ASSETS` в `sw.js` обязательно поднимите версию кэша (`bonus-cards-v3` → `v4` и т.д.). Навигация в SW отдаётся из кэша мгновенно, свежая версия догружается в фоне (обновление применится при следующем открытии). Не добавляйте внешние CDN-скрипты/шрифты — приложение должно работать без сети.
+5. **Версия приложения.** При заметных изменениях обновляйте строку в `init()` (`версия 1.2`), `CHANGELOG.md` и шапку этого файла.
 6. **Хранилище.** Ключ `bonus-cards-v1` и схема карты — контракт с существующими пользователями и экспортом/импортом. Меняйте только обратно совместимо (новые поля — с дефолтами в `normalizeCard`).
 7. **Формат штрихкода.** При выборе магазина из шаблона подставляются его цвет и формат; при редактировании существующей карты цвет не перекрашивается. Реальную проверку кодирования делает `resolveCode` + `JsBarcode`.
 8. **Тексты и язык** — русский, UTF-8 (файлы с кириллицей сохранять в UTF-8 без BOM).
 9. **Внешние зависимости** — только локальные файлы в `vendor/`.
 10. Секретов в репозитории нет и быть не должно.
+11. **Умный поиск.** `android/core/.../SmartSearch.kt` и JS-функции `smart*` в `app.js` должны быть синхронны (одинаковые таблицы раскладки, визуальных двойников и транслитерации). При изменении обновляйте обе реализации, `SmartSearchTest.kt` и проверяйте сайт вручную: «озон», «ozon», «Ozon», «o3oh», «jpjy» находят «Озон»/`Ozon`; «lenta» и «ktynf» — «Ленту»; «pyaterochka» — «Пятёрочку».
 
 ## Android-приложение: правила и грабли
 
 1. **Нет `INTERNET` в манифесте.** Не добавлять разрешение `INTERNET`, сетевые библиотеки, аналитику, рекламу, внешние CDN, сервисы Google Play (включая ML Kit). Только `CAMERA` и локальные зависимости (ZXing, CameraX). Проверка: `aapt dump permissions <apk>` или `apkanalyzer manifest permissions <apk>`.
-2. **Логика — в `core`, UI — в `app`.** Резолвер, кодирование, экспорт/импорт и тексты живут в `core` и покрыты JUnit-тестами. При изменении `presets.js` тест `ModelsTest.presetsStayInSyncWithWebsitePresetsJs` упадёт, пока не обновите `StorePresets.kt` (и наоборот).
+2. **Логика — в `core`, UI — в `app`.** Резолвер, кодирование, экспорт/импорт, умный поиск и тексты живут в `core` и покрыты JUnit-тестами. При изменении `presets.js` тест `ModelsTest.presetsStayInSyncWithWebsitePresetsJs` упадёт, пока не обновите `StorePresets.kt` (и наоборот). `SmartSearch.kt` синхронизируется с `app.js` вручную (тест `SmartSearchTest`).
 3. **Совместимость с сайтом.** Ключ хранения — `filesDir/cards.json` в формате `{app:"bonus-cards", version:1, cards:[...]}` с `id`/`createdAt`/`updatedAt`; экспорт — без служебных полей (`name, number, format, note, color, fav`). Формат резервной копии и тексты сообщений должны совпадать с `app.js`.
 4. **UX формы как на сайте.** Список магазинов не открывается на фокус/клик поля — только стрелка (полный список) и ввод текста (фильтр). Порядок полей: магазин → номер → заметка → цвет → избранное → формат → превью → кнопки. При редактировании цвет и избранное скрыты. Сохранение срабатывает один раз (защита от двойного тапа — форма закрывается после сохранения).
 5. **Клавиатура/тесты на Windows.** Путь с кириллицей или пробелами ломает загрузку тестовых классов JUnit — запускайте Gradle через ASCII-путь (junction: `mklink /J C:\temp\proj "…\Проект по умолчанию"`).
@@ -82,5 +84,5 @@
 ## GitHub / доступы
 
 - Аккаунт: `AlexeyRulev`. Локально может не быть `git` — тогда файлы можно менять через GitHub API (`gh api`), но предпочтительнее `git`.
-- GitHub Pages включён в режиме «Deploy from a branch» (`main`, `/`). Файл `.github/workflows/deploy-pages.yml` в репозиторий не загружен: у токена нет scope `workflow`; он не обязателен.
+- GitHub Pages включён в режиме «Deploy from a branch» (`main`, `/`), сайт публикуется штатно без workflow. Файл `.github/workflows/deploy-pages.yml` не нужен (и не отслеживается git).
 - При пуше в `main` сайт обновляется автоматически.

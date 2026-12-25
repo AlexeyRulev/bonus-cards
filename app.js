@@ -32,6 +32,117 @@
     QR: 'Подойдёт любой текст или ссылка. Если в штрихкоде магазина зашит URL — вставьте его сюда.'
   };
 
+  // ---------- Умный поиск: раскладка, алфавит, похожие буквы ----------
+  // Дублирует SmartSearch.kt в Android-приложении — меняйте обе реализации вместе.
+  const SMART_LAYOUT = {
+    q: 'й', w: 'ц', e: 'у', r: 'к', t: 'е', y: 'н', u: 'г', i: 'ш', o: 'щ', p: 'з',
+    '[': 'х', ']': 'ъ', a: 'ф', s: 'ы', d: 'в', f: 'а', g: 'п', h: 'р', j: 'о', k: 'л',
+    l: 'д', ';': 'ж', "'": 'э', z: 'я', x: 'ч', c: 'с', v: 'м', b: 'и', n: 'т', m: 'ь',
+    ',': 'б', '.': 'ю'
+  };
+  const SMART_VISUAL = {
+    a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т',
+    x: 'х', y: 'у', '0': 'о', '3': 'з'
+  };
+  const SMART_TRANSLIT = {
+    а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
+    й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
+    у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y',
+    ь: '', э: 'e', ю: 'yu', я: 'ya'
+  };
+
+  function smartFold(s) {
+    return s
+      .replace(/shch/g, 'sch')
+      .replace(/kh/g, 'h')
+      .replace(/ts/g, 'c')
+      .replace(/ks/g, 'x')
+      .replace(/zz/g, 'cc')
+      .replace(/([aeiou])y/g, '$1i');
+  }
+
+  function smartBase(raw) {
+    return String(raw == null ? '' : raw).toLowerCase().replace(/ё/g, 'е');
+  }
+
+  function smartNormalize(raw, map) {
+    const base = smartBase(raw);
+    let s = '';
+    for (const ch of base) {
+      s += map && Object.prototype.hasOwnProperty.call(map, ch) ? map[ch] : ch;
+    }
+    let out = '';
+    for (const ch of s) {
+      out += Object.prototype.hasOwnProperty.call(SMART_TRANSLIT, ch) ? SMART_TRANSLIT[ch] : ch;
+    }
+    return smartFold(out);
+  }
+
+  // Три варианта: транслит, визуальные двойники, ошибочная раскладка
+  function smartVariants(raw) {
+    return [
+      smartNormalize(raw, null),
+      smartNormalize(raw, SMART_VISUAL),
+      smartNormalize(raw, SMART_LAYOUT)
+    ];
+  }
+
+  function smartKeys(raw) {
+    return Array.from(new Set(smartVariants(raw).filter(Boolean)));
+  }
+
+  function smartMatches(text, query) {
+    const q = String(query == null ? '' : query).trim();
+    if (!q) return true;
+    const qKeys = smartKeys(q);
+    if (!qKeys.length) return true;
+    const tKeys = smartKeys(text);
+    if (qKeys.some(qk => tKeys.some(tk => tk.includes(qk)))) return true;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    if (tokens.length <= 1) return false;
+    return tokens.every(token => {
+      const kk = smartKeys(token);
+      return !kk.length || kk.some(qk => tKeys.some(tk => tk.includes(qk)));
+    });
+  }
+
+  function smartStartsWith(text, query) {
+    const qKeys = smartKeys(String(query == null ? '' : query).trim());
+    if (!qKeys.length) return true;
+    const tKeys = smartKeys(text);
+    return qKeys.some(qk => tKeys.some(tk => tk.startsWith(qk)));
+  }
+
+  function smartExact(a, b) {
+    const ka = smartKeys(a);
+    const kb = smartKeys(b);
+    if (!ka.length || !kb.length) return false;
+    return ka.some(k => kb.includes(k));
+  }
+
+  // Возвращает { start, length } в исходной строке для подсветки или null
+  function smartSpan(text, query) {
+    const q = String(query == null ? '' : query).trim();
+    if (!q) return null;
+    const qKeys = smartKeys(q);
+    if (!qKeys.length) return null;
+    const tVars = smartVariants(text);
+    const maps = [null, SMART_VISUAL, SMART_LAYOUT];
+    for (const qk of qKeys) {
+      for (let mode = 0; mode < tVars.length; mode++) {
+        if (!tVars[mode].includes(qk)) continue;
+        for (let start = 0; start < text.length; start++) {
+          for (let end = start + 1; end <= text.length; end++) {
+            const part = smartNormalize(text.slice(start, end), maps[mode]);
+            if (part.startsWith(qk)) return { start, length: end - start };
+          }
+        }
+        return { start: 0, length: text.length };
+      }
+    }
+    return null;
+  }
+
   // ---------- Состояние ----------
   let cards = [];
   let filter = 'all';
@@ -317,13 +428,18 @@
     if (filter === 'fav' && !c.fav) return false;
     if (filter === 'other' && c.fav) return false;
     if (!query) return true;
-    const q = query.toLowerCase().replace(/ё/g, 'е');
+    const rawQuery = query.trim();
+    const q = rawQuery.toLowerCase().replace(/ё/g, 'е');
     const hay = (c.name + ' ' + c.number + ' ' + c.note).toLowerCase().replace(/ё/g, 'е');
     const digitsQ = q.replace(/[\s\-()]/g, '');
     const digitsHay = c.number.replace(/[\s\-()]/g, '').toLowerCase();
     if (hay.includes(q)) return true;
     if (digitsQ && digitsHay.includes(digitsQ)) return true;
-    return q.split(/\s+/).every(w => hay.includes(w) || digitsHay.includes(w.replace(/[\s\-()]/g, '')));
+    const text = c.name + ' ' + c.note;
+    if (smartMatches(text, rawQuery)) return true;
+    return q.split(/\s+/).filter(Boolean).every(w =>
+      hay.includes(w) || digitsHay.includes(w.replace(/[\s\-()]/g, '')) || smartMatches(text, w)
+    );
   }
 
   function visibleCards() {
@@ -608,14 +724,14 @@
   }
 
   function filterStores(text) {
-    const q = alphaKey(text || '');
-    if (!q) return storeItems.slice();
-    // Сначала названия, начинающиеся с введённого текста, затем остальные вхождения
+    const raw = String(text || '').trim();
+    if (!alphaKey(raw)) return storeItems.slice();
+    // Сначала названия, начинающиеся с введённого текста, затем остальные вхождения.
+    // Умный поиск: «ozon», «o3oh», «jpjy» и «озон» находят Ozon, «ktynf» — Ленту.
     const starts = [], contains = [];
     storeItems.forEach(it => {
-      const k = alphaKey(it.name);
-      if (k.startsWith(q)) starts.push(it);
-      else if (k.includes(q)) contains.push(it);
+      if (smartStartsWith(it.name, raw)) starts.push(it);
+      else if (smartMatches(it.name, raw)) contains.push(it);
     });
     return starts.concat(contains);
   }
@@ -624,13 +740,14 @@
     return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   }
 
-  // Подсвечивает совпавшую часть названия
+  // Подсвечивает совпавшую часть названия (с учётом умного поиска)
   function highlightName(name, text) {
-    const q = alphaKey(text || '');
-    if (!q) return escHtml(name);
-    const idx = alphaKey(name).indexOf(q);
-    if (idx < 0) return escHtml(name);
-    return escHtml(name.slice(0, idx)) + '<mark>' + escHtml(name.slice(idx, idx + q.length)) + '</mark>' + escHtml(name.slice(idx + q.length));
+    const raw = String(text || '').trim();
+    if (!alphaKey(raw)) return escHtml(name);
+    const span = smartSpan(name, raw);
+    if (!span || span.length <= 0) return escHtml(name);
+    const idx = span.start;
+    return escHtml(name.slice(0, idx)) + '<mark>' + escHtml(name.slice(idx, idx + span.length)) + '</mark>' + escHtml(name.slice(idx + span.length));
   }
 
   function renderStoreList() {
@@ -828,14 +945,15 @@
   function findStoreByName(name) {
     const k = alphaKey(name);
     if (!k) return null;
-    return storeItems.find(s => alphaKey(s.name) === k) || null;
+    return storeItems.find(s => alphaKey(s.name) === k)
+      || storeItems.find(s => smartExact(s.name, name))
+      || null;
   }
 
   // Подсвечивает в списке магазин, если название в поле совпадает с одним из шаблонов
+  // (в том числе по-английски, похожими буквами или в неверной раскладке)
   function syncStoreSelection() {
-    const v = alphaKey(el.fName.value);
-    if (!v) return;
-    const matched = storeItems.find(s => alphaKey(s.name) === v);
+    const matched = findStoreByName(el.fName.value);
     if (matched) {
       currentPresetName = matched.name;
       if (!editingId) {
@@ -1406,7 +1524,7 @@
     syncColors();
     setupStoreCombo();
     if (scanSupported()) el.scanBtn.classList.remove('hidden');
-    el.menuVersion.textContent = 'Бонусные карты · версия 1.1';
+    el.menuVersion.textContent = 'Бонусные карты · версия 1.2';
     updateInstallUI();
     render();
     updatePreview();

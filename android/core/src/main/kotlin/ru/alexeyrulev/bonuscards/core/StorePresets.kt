@@ -104,40 +104,50 @@ object StorePresets {
     fun alphaKey(s: String): String =
         lowerRu(s).replace('ё', 'е').replace(Regex("^[^0-9a-zа-я]+"), "").trim()
 
+    private val LEADING_SIGNS = Regex("^[^0-9a-zа-я]+")
+
     fun findByName(name: String): StorePreset? {
         val key = alphaKey(name)
         if (key.isEmpty()) return null
         return all.firstOrNull { alphaKey(it.name) == key }
+            ?: all.firstOrNull { SmartSearch.matchesExact(it.name, name) }
     }
 
     /**
      * Фильтр для поля магазина: сначала названия, начинающиеся с введённого текста,
-     * затем остальные вхождения. Пустой запрос возвращает весь список.
+     * затем остальные вхождения. Понимает латиницу, похожие буквы и неверную раскладку
+     * («ozon», «o3oh», «jpjy» находят «Ozon»). Пустой запрос возвращает весь список.
      */
     fun filter(text: String): List<StorePreset> {
-        val q = alphaKey(text)
-        if (q.isEmpty()) return all
+        if (alphaKey(text).isEmpty()) return all
         val starts = mutableListOf<StorePreset>()
         val contains = mutableListOf<StorePreset>()
         all.forEach { preset ->
-            val key = alphaKey(preset.name)
-            if (key.startsWith(q)) starts += preset
-            else if (key.contains(q)) contains += preset
+            if (SmartSearch.startsWith(preset.name, text)) starts += preset
+            else if (SmartSearch.matches(preset.name, text)) contains += preset
         }
         return starts + contains
+    }
+
+    /**
+     * Найденная часть названия для подсветки (индекс и длина в исходной строке) или null.
+     * Сначала прямое сравнение с учётом замены «ё» → «е» и отброшенных ведущих знаков,
+     * затем умный поиск (латиница, двойники букв, раскладка).
+     */
+    fun matchSpan(name: String, text: String): SmartSpan? {
+        val q = alphaKey(text)
+        if (q.isEmpty()) return null
+        val lowered = lowerRu(name).replace('ё', 'е')
+        val stripped = lowered.replace(LEADING_SIGNS, "")
+        val prefix = lowered.length - stripped.length
+        val idx = stripped.indexOf(q)
+        if (idx >= 0) return SmartSpan(idx + prefix, q.length)
+        return SmartSearch.span(name, text)
     }
 
     /**
      * Индекс начала совпавшей части названия (для подсветки) или null.
      * Учитывает замену «ё» → «е» и отброшенные ведущие знаки.
      */
-    fun matchIndex(name: String, text: String): Int? {
-        val q = alphaKey(text)
-        if (q.isEmpty()) return null
-        val lowered = lowerRu(name).replace('ё', 'е')
-        val stripped = lowered.replace(Regex("^[^0-9a-zа-я]+"), "")
-        val prefix = lowered.length - stripped.length
-        val idx = stripped.indexOf(q)
-        return if (idx >= 0) idx + prefix else null
-    }
+    fun matchIndex(name: String, text: String): Int? = matchSpan(name, text)?.start
 }

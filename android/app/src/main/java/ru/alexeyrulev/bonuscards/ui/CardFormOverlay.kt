@@ -801,15 +801,14 @@ private fun previewCaption(resolved: ResolveResult.Ok, selectedFormat: String): 
 
 @Composable
 private fun StoreOptionName(name: String, query: String, modifier: Modifier = Modifier) {
-    val highlight = StorePresets.matchIndex(name, query)
-    val text = remember(name, query, highlight) {
+    val span = StorePresets.matchSpan(name, query)
+    val text = remember(name, query, span) {
         buildAnnotatedString {
-            if (highlight == null) {
+            if (span == null) {
                 append(name)
             } else {
-                val qLen = StorePresets.alphaKey(query).length
-                val start = highlight.coerceIn(0, name.length)
-                val end = (start + qLen).coerceAtMost(name.length)
+                val start = span.start.coerceIn(0, name.length)
+                val end = (start + span.length).coerceAtMost(name.length)
                 append(name.substring(0, start))
                 withStyle(SpanStyle(background = AccentColor.copy(alpha = 0.35f), color = Color.White)) {
                     append(name.substring(start, end))

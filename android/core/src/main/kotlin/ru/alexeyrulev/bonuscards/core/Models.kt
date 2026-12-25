@@ -174,19 +174,28 @@ fun formatNumberDots(s: String): String {
 /** Аналог toLowerCase() из JS: локаль не зависит от настроек телефона. */
 fun lowerRu(s: String): String = s.lowercase(Locale.ROOT)
 
-/** Поиск по картам: название, номер, заметка. Логика перенесена из matchesFilter. */
+/**
+ * Поиск по картам: название, номер, заметка. Логика перенесена из matchesFilter.
+ * Текст (название и заметка) ищется ещё и через SmartSearch — без учёта раскладки,
+ * алфавита и похожих букв (например, «ozon» и «jpjy» находят «Озон»).
+ */
 fun cardMatches(card: Card, query: String, filter: CardFilter): Boolean {
     if (filter == CardFilter.FAV && !card.fav) return false
     if (filter == CardFilter.OTHER && card.fav) return false
-    val q = lowerRu(query.trim()).replace('ё', 'е')
-    if (q.isEmpty()) return true
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return true
+    val q = lowerRu(trimmed).replace('ё', 'е')
     val hay = lowerRu(card.name + " " + card.number + " " + card.note).replace('ё', 'е')
     val digitsQ = q.replace(Regex("[\\s\\-()]"), "")
     val digitsHay = lowerRu(card.number.replace(Regex("[\\s\\-()]"), ""))
     if (hay.contains(q)) return true
     if (digitsQ.isNotEmpty() && digitsHay.contains(digitsQ)) return true
+    val text = card.name + " " + card.note
+    if (SmartSearch.matches(text, trimmed)) return true
     return q.split(Regex("\\s+")).filter { it.isNotEmpty() }.all { word ->
-        hay.contains(word) || digitsHay.contains(word.replace(Regex("[\\s\\-()]"), ""))
+        hay.contains(word) ||
+            digitsHay.contains(word.replace(Regex("[\\s\\-()]"), "")) ||
+            SmartSearch.matches(text, word)
     }
 }
 
