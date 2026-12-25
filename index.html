@@ -124,6 +124,20 @@
           </div>
         </label>
 
+        <label class="field">Заметка <span class="opt">необязательно</span>
+          <input id="fNote" type="text" maxlength="80" placeholder="Например, семейная карта">
+        </label>
+
+        <div class="colors-row">
+          <span class="colors-label">Цвет карты</span>
+          <div id="colors" class="colors" role="group" aria-label="Цвет карты"></div>
+        </div>
+
+        <label class="check">
+          <input type="checkbox" id="fFav">
+          <span>Показывать в избранном</span>
+        </label>
+
         <label class="field">Формат штрихкода
           <select id="fFormat">
             <option value="auto">Авто (определить по номеру)</option>
@@ -141,20 +155,6 @@
           <div id="preview"></div>
         </div>
         <div id="previewCaption" class="preview-caption">Введите номер, чтобы увидеть штрихкод</div>
-
-        <label class="field">Заметка <span class="opt">необязательно</span>
-          <input id="fNote" type="text" maxlength="80" placeholder="Например, семейная карта">
-        </label>
-
-        <div class="colors-row">
-          <span class="colors-label">Цвет карты</span>
-          <div id="colors" class="colors" role="group" aria-label="Цвет карты"></div>
-        </div>
-
-        <label class="check">
-          <input type="checkbox" id="fFav">
-          <span>Показывать в избранном</span>
-        </label>
 
         <div class="form-actions">
           <button type="button" id="cancelBtn" class="ghost">Отмена</button>
