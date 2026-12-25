@@ -6,6 +6,9 @@ node_modules/
 .env
 .env.*
 
+# workflow не используется: GitHub Pages собирает сайт из ветки main
+.github/
+
 # служебные файлы ОС и редакторов
 .DS_Store
 Thumbs.db
