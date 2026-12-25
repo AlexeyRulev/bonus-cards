@@ -48,6 +48,7 @@ icons/                — иконки приложения
 android/              — нативное Android-приложение (Kotlin + Compose, без интернета)
 .github/workflows/    — CI для Android (debug APK на push, release APK/AAB на тег v*)
 README.md             — описание проекта
+ROADMAP.md            — дорожная карта: что сделано и что запланировано
 AGENTS.md             — памятка для ИИ-агентов и разработчиков
 CHANGELOG.md          — история изменений
 ```
@@ -87,4 +88,4 @@ CHANGELOG.md          — история изменений
 
 ## История изменений
 
-См. [CHANGELOG.md](CHANGELOG.md).
+См. [CHANGELOG.md](CHANGELOG.md). Планы развития — в [ROADMAP.md](ROADMAP.md).

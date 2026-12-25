@@ -37,6 +37,7 @@
   - `android/README.md` — сборка, ключ подписи, RuStore, приватность.
   - `android/app/build.gradle.kts` — версия из `-PappVersionName` / `-PappVersionCode`; подпись релиза из переменных окружения `ANDROID_KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 - `.github/workflows/android.yml` — CI: тесты + debug APK на push в `main`, подписанные release APK/AAB и GitHub Release на тег `v*`.
+- `ROADMAP.md` — дорожная карта (планы по релизам Android 1.1, 1.2, 2.0, качество, RuStore, идеи). Обновляйте при изменении планов и отмечайте выполненное.
 - `README.md`, `CHANGELOG.md`, этот файл.
 
 ## Важные правила и грабли
