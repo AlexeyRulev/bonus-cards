@@ -1406,7 +1406,7 @@
     syncColors();
     setupStoreCombo();
     if (scanSupported()) el.scanBtn.classList.remove('hidden');
-    el.menuVersion.textContent = 'Бонусные карты · версия 1.0';
+    el.menuVersion.textContent = 'Бонусные карты · версия 1.1';
     updateInstallUI();
     render();
     updatePreview();
