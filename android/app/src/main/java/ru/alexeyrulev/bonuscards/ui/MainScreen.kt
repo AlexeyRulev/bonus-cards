@@ -1,9 +1,11 @@
 package ru.alexeyrulev.bonuscards.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.alexeyrulev.bonuscards.core.Card
 import ru.alexeyrulev.bonuscards.core.CardFilter
+import ru.alexeyrulev.bonuscards.core.CardSort
+import ru.alexeyrulev.bonuscards.core.cardSortLabel
 import ru.alexeyrulev.bonuscards.core.favoritesFilterLabel
 import ru.alexeyrulev.bonuscards.core.formatNumberDots
 import ru.alexeyrulev.bonuscards.core.subtitleText
@@ -71,9 +75,12 @@ fun MainScreen(
     activeFilter: CardFilter,
     favoritesCount: Int,
     onFilterChange: (CardFilter) -> Unit,
+    sort: CardSort,
+    onSortChange: (CardSort) -> Unit,
     onAdd: () -> Unit,
     onOpenMenu: () -> Unit,
     onOpenCard: (String) -> Unit,
+    onLongPressCard: (String) -> Unit,
     onToggleFav: (String) -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize().background(BgColor)) {
@@ -97,6 +104,9 @@ fun MainScreen(
                     onFilterChange = onFilterChange,
                 )
             }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SortRow(sort = sort, onSortChange = onSortChange)
+            }
             if (visibleCards.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState(
@@ -111,6 +121,7 @@ fun MainScreen(
                     CardTile(
                         card = card,
                         onOpen = { onOpenCard(card.id) },
+                        onLongPress = { onLongPressCard(card.id) },
                         onToggleFav = { onToggleFav(card.id) },
                     )
                 }
@@ -214,7 +225,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
                     if (query.isEmpty()) {
                         Text(
                             text = "Поиск по магазину, номеру или заметке",
-                            color = Color(0xFF6C7488),
+                            color = FaintColor,
                             fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -243,6 +254,35 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
     )
 }
 
+/** Строка сортировки: по названию, недавние (по дате добавления), частые (по частоте открытия). */
+@Composable
+private fun SortRow(sort: CardSort, onSortChange: (CardSort) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "⇅",
+            color = MutedColor,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "Сортировка" },
+        )
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            CardSort.values().forEach { option ->
+                PillButton(
+                    text = cardSortLabel(option),
+                    active = sort == option,
+                    onClick = { onSortChange(option) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun FilterRow(
     activeFilter: CardFilter,
@@ -269,8 +309,14 @@ private fun FilterRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CardTile(card: Card, onOpen: () -> Unit, onToggleFav: () -> Unit) {
+private fun CardTile(
+    card: Card,
+    onOpen: () -> Unit,
+    onLongPress: () -> Unit,
+    onToggleFav: () -> Unit,
+) {
     val base = hexColor(card.color)
     val shape = RoundedCornerShape(20.dp)
     val favLabel = if (card.fav) "Убрать «${card.name}» из избранного" else "Добавить «${card.name}» в избранное"
@@ -279,8 +325,14 @@ private fun CardTile(card: Card, onOpen: () -> Unit, onToggleFav: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 122.dp)
             .clip(shape)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = "${card.name}. Открыть карту для сканирования" },
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onOpen,
+                onLongClick = onLongPress,
+            )
+            .semantics {
+                contentDescription = "${card.name}. Открыть карту для сканирования. Долгое нажатие — быстрые действия"
+            },
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
             drawRect(
@@ -392,10 +444,15 @@ private fun EmptyState(totalCards: Int, query: String, activeFilter: CardFilter,
             text = "Нажмите на звёздочку на карточке — и она закрепится вверху списка."
             showAdd = false
         }
+        activeFilter == CardFilter.OTHER -> {
+            title = "В «Прочих» пусто"
+            text = "Все ваши карты в избранном. Посмотрите раздел «Избранное» или добавьте карту без звёздочки."
+            showAdd = false
+        }
         else -> {
             title = "Здесь пока пусто"
-            text = "Все ваши карты в избранном. Посмотрите раздел «Все» или «Избранное»."
-            showAdd = false
+            text = "Добавьте карту или измените запрос — список обновится сам."
+            showAdd = totalCards == 0
         }
     }
 

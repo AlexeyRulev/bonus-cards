@@ -409,9 +409,9 @@ fun CardFormOverlay(
                 ) {
                     // 1. Магазин (список открывается только по стрелке или при вводе)
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("Магазин", color = Color(0xFF9AA3B8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Магазин", color = MutedColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.width(8.dp))
-                        Text("выберите из списка или введите свой", color = Color(0xFF677086), fontSize = 12.sp)
+                        Text("выберите из списка или введите свой", color = FaintColor, fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(7.dp))
                     FormTextField(
@@ -449,7 +449,7 @@ fun CardFormOverlay(
                                 Icon(
                                     imageVector = Icons.Default.ArrowDropDown,
                                     contentDescription = null,
-                                    tint = Color(0xFF9AA3B8),
+                                    tint = MutedColor,
                                     modifier = Modifier.size(24.dp).rotate(if (storeListOpen) 180f else 0f),
                                 )
                             }
@@ -500,7 +500,7 @@ fun CardFormOverlay(
                                                     .size(11.dp)
                                                     .clip(CircleShape)
                                                     .background(hexColor(preset.color))
-                                                    .border(2.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                                                    .border(2.dp, BorderColor, CircleShape),
                                             )
                                             Spacer(Modifier.width(10.dp))
                                             StoreOptionName(
@@ -528,7 +528,7 @@ fun CardFormOverlay(
                     // 2. Номер карты или штрихкод
                     Text(
                         text = "Номер карты или штрихкод",
-                        color = Color(0xFF9AA3B8),
+                        color = MutedColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -570,9 +570,9 @@ fun CardFormOverlay(
 
                     // 3. Заметка
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("Заметка", color = Color(0xFF9AA3B8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Заметка", color = MutedColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.width(8.dp))
-                        Text("необязательно", color = Color(0xFF677086), fontSize = 12.sp)
+                        Text("необязательно", color = FaintColor, fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(7.dp))
                     FormTextField(
@@ -592,7 +592,7 @@ fun CardFormOverlay(
 
                     // 4. Цвет карты (только для новой карты)
                     if (!isEditing) {
-                        Text("Цвет карты", color = Color(0xFF9AA3B8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Цвет карты", color = MutedColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(4.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             CARD_COLORS.chunked(6).forEach { rowColors ->
@@ -614,7 +614,7 @@ fun CardFormOverlay(
                                                     .background(hexColor(colorOption.value))
                                                     .border(
                                                         width = if (selected) 3.dp else 1.dp,
-                                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                                        color = if (selected) AccentColor else BorderStrongColor,
                                                         shape = CircleShape,
                                                     ),
                                             )
@@ -655,7 +655,7 @@ fun CardFormOverlay(
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 text = "Показывать в избранном",
-                                color = Color(0xFFDFE4F2),
+                                color = GhostTextColor,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                             )
@@ -665,7 +665,7 @@ fun CardFormOverlay(
                     // 6. Формат штрихкода — в самом низу формы
                     Text(
                         text = "Формат штрихкода",
-                        color = Color(0xFF9AA3B8),
+                        color = MutedColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -736,7 +736,7 @@ fun CardFormOverlay(
                                 ) {
                                     Text(
                                         text = formatOptionLabel(fmt),
-                                        color = if (selected) Color.White else Color(0xFFDFE4F2),
+                                        color = if (selected) PillActiveTextColor else GhostTextColor,
                                         fontSize = 15.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         modifier = Modifier.weight(1f),
@@ -793,12 +793,14 @@ fun CardFormOverlay(
     }
 }
 
+@Composable
 private fun previewCaption(resolved: ResolveResult.Ok, selectedFormat: String): AnnotatedString {
     val shownName = formatDisplayName(resolved.format, resolved.value)
     val hintKey = if (resolved.format == "UPC" && resolved.value.length == 6) "UPC-E" else resolved.format
-    val hint = FORMAT_HINTS[resolved.format] ?: ""
+    val hint = FORMAT_HINTS[hintKey] ?: FORMAT_HINTS[resolved.format] ?: ""
+    val strongColor = SecondaryTextColor
     return buildAnnotatedString {
-        withStyle(SpanStyle(color = Color(0xFFCFD6E6), fontWeight = FontWeight.Bold)) { append(shownName) }
+        withStyle(SpanStyle(color = strongColor, fontWeight = FontWeight.Bold)) { append(shownName) }
         when {
             selectedFormat == "auto" -> append(" — формат выбран автоматически.")
             resolved.format != selectedFormat -> append(" — использован вместо ${FORMAT_NAMES[selectedFormat] ?: selectedFormat}.")
@@ -811,7 +813,9 @@ private fun previewCaption(resolved: ResolveResult.Ok, selectedFormat: String): 
 @Composable
 private fun StoreOptionName(name: String, query: String, modifier: Modifier = Modifier) {
     val span = StorePresets.matchSpan(name, query)
-    val text = remember(name, query, span) {
+    val highlightBg = AccentColor.copy(alpha = 0.22f)
+    val highlightText = PillActiveTextColor
+    val text = remember(name, query, span, highlightBg, highlightText) {
         buildAnnotatedString {
             if (span == null) {
                 append(name)
@@ -819,7 +823,7 @@ private fun StoreOptionName(name: String, query: String, modifier: Modifier = Mo
                 val start = span.start.coerceIn(0, name.length)
                 val end = (start + span.length).coerceAtMost(name.length)
                 append(name.substring(0, start))
-                withStyle(SpanStyle(background = AccentColor.copy(alpha = 0.35f), color = Color.White)) {
+                withStyle(SpanStyle(background = highlightBg, color = highlightText)) {
                     append(name.substring(start, end))
                 }
                 append(name.substring(end))
@@ -828,7 +832,7 @@ private fun StoreOptionName(name: String, query: String, modifier: Modifier = Mo
     }
     Text(
         text = text,
-        color = Color(0xFFDFE4F2),
+        color = GhostTextColor,
         fontSize = 15.sp,
         fontWeight = FontWeight.Medium,
         maxLines = 1,
@@ -894,7 +898,7 @@ private fun FormTextField(
                         if (value.isEmpty()) {
                             Text(
                                 text = placeholder,
-                                color = Color(0xFF5F677B),
+                                color = PlaceholderColor,
                                 fontSize = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

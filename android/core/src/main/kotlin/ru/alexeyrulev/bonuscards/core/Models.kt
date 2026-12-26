@@ -104,6 +104,14 @@ fun cleanNumber(raw: String?): String =
         .replace(WHITESPACE, " ")
         .trim()
 
+private val GS1_PREFIX = Regex("^\\][A-Z]\\d")
+
+/**
+ * Номер/код, распознанный сканером: отрезает служебный GS1-префикс (например, `]C1`)
+ * и лишние пробелы, как это делает сканер формы.
+ */
+fun cleanScannedCode(raw: String?): String = cleanNumber((raw ?: "").replace(GS1_PREFIX, ""))
+
 fun normalizeFormat(raw: String?): String = if (raw != null && raw in CARD_FORMATS) raw else "auto"
 
 fun normalizeColor(raw: String?): String = if (raw != null && HEX_COLOR.matches(raw)) raw else DEFAULT_COLOR
@@ -219,15 +227,43 @@ private val ruCollator: java.text.Collator = java.text.Collator.getInstance(Loca
     strength = java.text.Collator.PRIMARY
 }
 
-/** Сортировка: избранные сверху, затем по названию по-русски (без учёта регистра). */
-fun sortCardsForDisplay(cards: List<Card>): List<Card> = cards.sortedWith { a, b ->
-    if (a.fav != b.fav) return@sortedWith if (a.fav) -1 else 1
+/**
+ * Сортировка списка карт.
+ * - [CardSort.ALPHA] — избранные сверху, затем по названию по-русски (как на сайте);
+ * - [CardSort.RECENT] — избранные сверху, затем по дате добавления (новые выше);
+ * - [CardSort.FREQUENT] — по частоте открытия (часто используемые наверху), при равенстве —
+ *   избранные и по названию.
+ */
+fun sortCardsForDisplay(
+    cards: List<Card>,
+    sort: CardSort = CardSort.ALPHA,
+    openCounts: Map<String, Int> = emptyMap(),
+): List<Card> = when (sort) {
+    CardSort.ALPHA -> cards.sortedWith { a, b ->
+        if (a.fav != b.fav) return@sortedWith if (a.fav) -1 else 1
+        compareCardNames(a, b)
+    }
+    CardSort.RECENT -> cards.sortedWith { a, b ->
+        if (a.fav != b.fav) return@sortedWith if (a.fav) -1 else 1
+        val byDate = b.createdAt.compareTo(a.createdAt)
+        if (byDate != 0) byDate else compareCardNames(a, b)
+    }
+    CardSort.FREQUENT -> cards.sortedWith { a, b ->
+        val countA = openCounts[a.id] ?: 0
+        val countB = openCounts[b.id] ?: 0
+        if (countA != countB) return@sortedWith countB.compareTo(countA)
+        if (a.fav != b.fav) return@sortedWith if (a.fav) -1 else 1
+        compareCardNames(a, b)
+    }
+}
+
+private fun compareCardNames(a: Card, b: Card): Int {
     val an = lowerRu(a.name).replace('ё', 'е')
     val bn = lowerRu(b.name).replace('ё', 'е')
     // Как localeCompare('ru') в веб-версии: кириллица идёт раньше латиницы.
     val rankA = if (an.firstOrNull() in 'а'..'я' || an.firstOrNull() == 'ё') 0 else 1
     val rankB = if (bn.firstOrNull() in 'а'..'я' || bn.firstOrNull() == 'ё') 0 else 1
-    if (rankA != rankB) return@sortedWith rankA.compareTo(rankB)
+    if (rankA != rankB) return rankA.compareTo(rankB)
     val byName = ruCollator.compare(an, bn)
-    if (byName != 0) byName else a.name.compareTo(b.name)
+    return if (byName != 0) byName else a.name.compareTo(b.name)
 }

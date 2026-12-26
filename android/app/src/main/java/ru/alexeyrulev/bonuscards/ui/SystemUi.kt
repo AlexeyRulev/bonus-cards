@@ -3,6 +3,7 @@ package ru.alexeyrulev.bonuscards.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +43,30 @@ fun KeepScreenOn() {
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+}
+
+/**
+ * Разрешает поворот экрана, пока открыт полноэкранный просмотр карты (удобно поднести
+ * штрихкод к сканеру под любым углом). При закрытии возвращает портретную ориентацию.
+ */
+@Composable
+fun AllowScreenRotation() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val activity = view.context.findActivity()
+        try {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        } catch (_: Exception) {
+            // Прошивка не дала сменить ориентацию — остаёмся в портрете.
+        }
+        onDispose {
+            try {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } catch (_: Exception) {
+                // Активность уже закрыта.
+            }
         }
     }
 }

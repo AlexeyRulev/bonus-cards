@@ -42,19 +42,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.alexeyrulev.bonuscards.core.ThemeMode
 import ru.alexeyrulev.bonuscards.core.menuStatsText
+import ru.alexeyrulev.bonuscards.core.themeModeLabel
 
-/** Меню: перенос по QR, экспорт и импорт резервной копии, сведения о приватности. */
+/**
+ * Меню: оформление, перенос по QR, сканер чужого кода, экспорт/импорт и автобэкап,
+ * сведения о приватности.
+ */
 @Composable
 fun MenuOverlay(
     totalCards: Int,
     favoritesCount: Int,
     versionLabel: String,
+    themeMode: ThemeMode,
+    backupFolderName: String?,
+    backupLastSaved: String?,
     onClose: () -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onTransfer: () -> Unit,
     onReceive: () -> Unit,
+    onScanCard: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    onShareBackup: () -> Unit,
+    onChooseBackupFolder: () -> Unit,
+    onSaveBackupNow: () -> Unit,
+    onDisableBackup: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
     val scrimInteraction = remember { MutableInteractionSource() }
@@ -109,7 +123,7 @@ fun MenuOverlay(
 
                 Text(
                     text = menuStatsText(totalCards, favoritesCount),
-                    color = Color(0xFFC3CADB),
+                    color = SecondaryTextColor,
                     fontSize = 13.5.sp,
                     lineHeight = 19.sp,
                     modifier = Modifier
@@ -121,6 +135,48 @@ fun MenuOverlay(
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 )
 
+                // ---------- Оформление ----------
+                Text(
+                    text = "Оформление",
+                    color = MutedColor,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ThemeMode.values().forEach { mode ->
+                        val active = mode == themeMode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) PillActiveBgColor else Surface2Color)
+                                .border(
+                                    1.dp,
+                                    if (active) PillActiveBorderColor else BorderColor,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .clickable(role = Role.RadioButton) { onThemeModeChange(mode) }
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = themeModeLabel(mode),
+                                color = if (active) PillActiveTextColor else PillTextColor,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+
+                // ---------- Передача и сканирование ----------
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -141,8 +197,16 @@ fun MenuOverlay(
                         subtitle = "Отсканировать QR-код с другого телефона",
                         onClick = onReceive,
                     )
+                    HorizontalDivider(color = BorderColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+                    MenuAction(
+                        symbol = "◈",
+                        title = "Сканировать карту",
+                        subtitle = "Посмотреть или скопировать номер, не добавляя запись",
+                        onClick = onScanCard,
+                    )
                 }
 
+                // ---------- Резервная копия ----------
                 Column(
                     modifier = Modifier
                         .padding(top = 10.dp)
@@ -164,10 +228,47 @@ fun MenuOverlay(
                         subtitle = "Восстановить из файла резервной копии",
                         onClick = onImport,
                     )
+                    HorizontalDivider(color = BorderColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+                    MenuAction(
+                        symbol = "↗",
+                        title = "Поделиться копией",
+                        subtitle = "Отправить JSON в мессенджер, заметки или почту",
+                        onClick = onShareBackup,
+                    )
+                    HorizontalDivider(color = BorderColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+                    if (backupFolderName == null) {
+                        MenuAction(
+                            symbol = "⇄",
+                            title = "Автобэкап в папку",
+                            subtitle = "Выбрать папку и сохранять копию с датой при изменениях",
+                            onClick = onChooseBackupFolder,
+                        )
+                    } else {
+                        MenuAction(
+                            symbol = "✓",
+                            title = "Сохранить копию в папку",
+                            subtitle = backupSubtitle(backupFolderName, backupLastSaved),
+                            onClick = onSaveBackupNow,
+                        )
+                        HorizontalDivider(color = BorderColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+                        MenuAction(
+                            symbol = "⇄",
+                            title = "Выбрать другую папку",
+                            subtitle = "Автобэкап продолжится в новую папку",
+                            onClick = onChooseBackupFolder,
+                        )
+                        HorizontalDivider(color = BorderColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+                        MenuAction(
+                            symbol = "×",
+                            title = "Отключить автобэкап",
+                            subtitle = "Копии в выбранной папке больше не обновляются",
+                            onClick = onDisableBackup,
+                        )
+                    }
                 }
 
                 Text(
-                    text = "Карты хранятся только на этом устройстве и не передаются через интернет. Перенос по QR идёт напрямую между телефонами.",
+                    text = "Карты хранятся только на этом устройстве и не передаются через интернет. Перенос по QR идёт напрямую между телефонами, а автобэкап пишет копию только в выбранную вами папку.",
                     color = MutedColor,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
@@ -175,7 +276,7 @@ fun MenuOverlay(
                 )
                 Text(
                     text = versionLabel,
-                    color = Color(0xFF6C7488),
+                    color = FaintColor,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -184,6 +285,10 @@ fun MenuOverlay(
         }
     }
 }
+
+private fun backupSubtitle(folderName: String, lastSaved: String?): String =
+    if (lastSaved != null) "Папка «$folderName» · последняя: $lastSaved"
+    else "Папка «$folderName» · обновляется при изменениях"
 
 @Composable
 private fun MenuAction(symbol: String, title: String, subtitle: String, onClick: () -> Unit) {
@@ -229,7 +334,7 @@ private fun MenuAction(symbol: String, title: String, subtitle: String, onClick:
         Spacer(Modifier.width(8.dp))
         Text(
             text = "›",
-            color = Color(0xFF6C7488),
+            color = FaintColor,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
         )

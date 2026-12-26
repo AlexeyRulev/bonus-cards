@@ -2,7 +2,10 @@ package ru.alexeyrulev.bonuscards.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,19 +31,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +61,7 @@ import ru.alexeyrulev.bonuscards.core.BarcodeResolver
 import ru.alexeyrulev.bonuscards.core.Card
 import ru.alexeyrulev.bonuscards.core.ResolveResult
 import ru.alexeyrulev.bonuscards.core.formatNumberDots
+import kotlin.math.roundToInt
 
 /** Полноэкранный показ карты для сканирования (белый экран, крупный штрихкод). */
 @Composable
@@ -62,12 +71,23 @@ fun ViewerOverlay(
     onToggleFav: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onShare: () -> Unit,
 ) {
     var confirmDelete by remember(card.id) { mutableStateOf(false) }
+    var zoom by remember(card.id) { mutableFloatStateOf(1f) }
+    var rotation by remember(card.id) { mutableIntStateOf(0) }
+    var offset by remember(card.id) { mutableStateOf(Offset.Zero) }
     KeepScreenOn()
     KeepScreenBright()
+    AllowScreenRotation()
     BackHandler(onBack = onClose)
     val resolved = remember(card.number, card.format) { BarcodeResolver.resolveForDisplay(card) }
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        val nextZoom = (zoom * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        zoom = nextZoom
+        offset = if (nextZoom <= 1.01f) Offset.Zero else offset + panChange
+    }
+    val changed = zoom != 1f || rotation != 0 || offset != Offset.Zero
 
     Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
         Column(
@@ -94,6 +114,16 @@ fun ViewerOverlay(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     ViewerStarButton(fav = card.fav, onClick = onToggleFav)
+                    RoundIconButton(
+                        icon = Icons.Default.Share,
+                        contentDescription = "Поделиться номером карты",
+                        onClick = onShare,
+                        visualSize = 44.dp,
+                        background = Color.Black.copy(alpha = 0.06f),
+                        borderColor = null,
+                        tint = Color(0xFF111111),
+                        iconSize = 19.dp,
+                    )
                     RoundIconButton(
                         icon = Icons.Default.Edit,
                         contentDescription = "Редактировать",
@@ -141,14 +171,88 @@ fun ViewerOverlay(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.widthIn(max = 560.dp),
                     )
-                    Spacer(Modifier.height(12.dp))
-                    ViewerBarcode(
-                        resolved = resolved,
+                    Spacer(Modifier.height(10.dp))
+                    BoxWithConstraints(
                         modifier = Modifier
-                            .widthIn(max = if (resolved.isQr()) 460.dp else 680.dp)
-                            .fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(14.dp))
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .transformable(state = transformState),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val barcodeWidth = minOf(maxWidth, if (resolved.isQr()) 460.dp else 680.dp)
+                        val zoneHeight = when {
+                            resolved.isQr() -> barcodeWidth * 0.78f + 32.dp
+                            rotation % 2 == 1 -> barcodeWidth + 8.dp
+                            else -> 216.dp
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(zoneHeight),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ViewerBarcode(
+                                resolved = resolved,
+                                modifier = Modifier
+                                    .width(barcodeWidth)
+                                    .graphicsLayer {
+                                        scaleX = zoom
+                                        scaleY = zoom
+                                        rotationZ = rotation * 90f
+                                        translationX = offset.x
+                                        translationY = offset.y
+                                    },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+
+                    // Поворот и масштаб штрихкода: кнопки и щипок/перетаскивание на самом штрихкоде.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ViewerControlButton(
+                            label = "⟳",
+                            contentDescription = "Повернуть штрихкод на 90 градусов",
+                            onClick = {
+                                rotation = (rotation + 1) % 4
+                                offset = Offset.Zero
+                            },
+                        )
+                        ViewerControlButton(
+                            label = "−",
+                            contentDescription = "Уменьшить штрихкод",
+                            onClick = {
+                                zoom = (zoom - 0.2f).coerceAtLeast(MIN_ZOOM)
+                                if (zoom <= 1.01f) offset = Offset.Zero
+                            },
+                        )
+                        Text(
+                            text = "${(zoom * 100).roundToInt()}%",
+                            color = Color(0xFF5C6373),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.widthIn(min = 44.dp),
+                            textAlign = TextAlign.Center,
+                        )
+                        ViewerControlButton(
+                            label = "+",
+                            contentDescription = "Увеличить штрихкод",
+                            onClick = { zoom = (zoom + 0.2f).coerceAtMost(MAX_ZOOM) },
+                        )
+                        if (changed) {
+                            ViewerControlButton(
+                                label = "1:1",
+                                contentDescription = "Сбросить поворот и масштаб",
+                                onClick = {
+                                    zoom = 1f
+                                    rotation = 0
+                                    offset = Offset.Zero
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+
                     Text(
                         text = formatNumberDots(card.number),
                         color = Color(0xFF0B0D12),
@@ -170,12 +274,12 @@ fun ViewerOverlay(
                         )
                     }
                     Text(
-                        text = "Экран станет ярче и не погаснет, пока карта открыта. Поднесите штрихкод к сканеру.",
+                        text = "Экран не гаснет, яркость повышена, поворот разрешён. Щипок на штрихкоде — масштаб, ⟳ — поворот. Поднесите штрихкод к сканеру.",
                         color = Color(0xFF8A8F9E),
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 14.dp).widthIn(max = 300.dp),
+                        modifier = Modifier.padding(top = 12.dp).widthIn(max = 320.dp),
                     )
                 }
             }
@@ -208,7 +312,32 @@ fun ViewerOverlay(
     }
 }
 
+private const val MIN_ZOOM = 0.6f
+private const val MAX_ZOOM = 3f
+
 private fun ResolveResult.isQr(): Boolean = this is ResolveResult.Ok && format == "QR"
+
+@Composable
+private fun ViewerControlButton(label: String, contentDescription: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(Color.Black.copy(alpha = 0.06f))
+            .border(1.dp, Color.Black.copy(alpha = 0.08f), RoundedCornerShape(13.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = Color(0xFF111111),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 20.sp,
+        )
+    }
+}
 
 @Composable
 private fun ViewerStarButton(fav: Boolean, onClick: () -> Unit) {

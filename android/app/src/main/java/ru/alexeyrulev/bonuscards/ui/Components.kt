@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-fun hexColor(hex: String, fallback: Color = AccentColor): Color {
+fun hexColor(hex: String, fallback: Color = DarkPalette.accent): Color {
     val s = hex.trim().removePrefix("#")
     if (s.length != 6) return fallback
     val value = s.toLongOrNull(16) ?: return fallback
@@ -62,7 +62,7 @@ fun RoundIconButton(
     modifier: Modifier = Modifier,
     visualSize: Dp = 42.dp,
     background: Color = SurfaceColor,
-    tint: Color = Color(0xFFDFE4F2),
+    tint: Color = IconTintColor,
     borderColor: Color? = BorderColor,
     iconSize: Dp = 20.dp,
 ) {
@@ -106,7 +106,7 @@ fun GradientButton(
             .clip(shape)
             .background(
                 if (enabled) Brush.linearGradient(listOf(GradientStart, GradientEnd))
-                else Brush.linearGradient(listOf(Color(0xFF3A3F55), Color(0xFF3A3F55))),
+                else Brush.linearGradient(listOf(DisabledColor, DisabledColor)),
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(contentPadding),
@@ -128,13 +128,13 @@ fun GhostButton(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.06f))
+            .background(GhostBgColor)
             .border(1.dp, BorderColor, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = Color(0xFFDFE4F2), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Text(text = text, color = GhostTextColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
     }
 }
 
@@ -146,15 +146,15 @@ fun PillButton(text: String, active: Boolean, onClick: () -> Unit, modifier: Mod
         modifier = modifier
             .height(36.dp)
             .clip(shape)
-            .background(if (active) AccentColor.copy(alpha = 0.22f) else SurfaceColor)
-            .border(1.dp, if (active) AccentColor.copy(alpha = 0.7f) else BorderColor, shape)
+            .background(if (active) PillActiveBgColor else SurfaceColor)
+            .border(1.dp, if (active) PillActiveBorderColor else BorderColor, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (active) Color.White else Color(0xFFB7BFD3),
+            color = if (active) PillActiveTextColor else PillTextColor,
             fontSize = 13.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

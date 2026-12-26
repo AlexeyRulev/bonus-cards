@@ -1,6 +1,5 @@
 package ru.alexeyrulev.bonuscards.ui
 
-import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,14 +34,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import ru.alexeyrulev.bonuscards.CardsViewModel
-import ru.alexeyrulev.bonuscards.core.CardFilter
+import ru.alexeyrulev.bonuscards.UriReadResult
+import ru.alexeyrulev.bonuscards.copyToClipboard
 import ru.alexeyrulev.bonuscards.core.QrTransfer
 import ru.alexeyrulev.bonuscards.core.QrTransferCollector
 import ru.alexeyrulev.bonuscards.core.TransferScanResult
-import ru.alexeyrulev.bonuscards.core.cleanNumber
+import ru.alexeyrulev.bonuscards.core.cleanScannedCode
 import ru.alexeyrulev.bonuscards.core.exportEmptyMessage
+import ru.alexeyrulev.bonuscards.core.formatNumberDots
 import ru.alexeyrulev.bonuscards.core.normalizeName
-import java.io.ByteArrayOutputStream
+import ru.alexeyrulev.bonuscards.readTextFromUri
+import ru.alexeyrulev.bonuscards.shareText
+import ru.alexeyrulev.bonuscards.writeTextToUri
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -62,12 +65,6 @@ private const val RECEIVE_HINT_DEFAULT = "Наведите камеру на QR-
 private const val RECEIVE_HINT_NOT_TRANSFER =
     "Это не QR-код переноса. На другом телефоне откройте «Передать на другой телефон»."
 
-private sealed interface ReadResult {
-    data class Ok(val text: String) : ReadResult
-    data object TooLarge : ReadResult
-    data object Error : ReadResult
-}
-
 @Composable
 fun BonusCardsApp(vm: CardsViewModel) {
     val context = LocalContext.current
@@ -75,8 +72,11 @@ fun BonusCardsApp(vm: CardsViewModel) {
     var viewerId by remember { mutableStateOf<String?>(null) }
     var formConfig by remember { mutableStateOf<CardFormConfig?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var quickActionsCardId by remember { mutableStateOf<String?>(null) }
     var scannerOpen by remember { mutableStateOf(false) }
     var scannedValue by remember { mutableStateOf<String?>(null) }
+    var scanCardOpen by remember { mutableStateOf(false) }
+    var scannedCardValue by remember { mutableStateOf<String?>(null) }
     var transferOpen by remember { mutableStateOf(false) }
     var receiveOpen by remember { mutableStateOf(false) }
     var receiveHint by remember { mutableStateOf(RECEIVE_HINT_DEFAULT) }
@@ -105,6 +105,15 @@ fun BonusCardsApp(vm: CardsViewModel) {
         }
     }
 
+    // ---------- «Поделиться» из другого приложения: импорт присланной копии ----------
+    LaunchedEffect(vm.shareNotice) {
+        val notice = vm.shareNotice
+        if (notice != null) {
+            vm.shareNotice = null
+            showToast(notice)
+        }
+    }
+
     // ---------- Экспорт и импорт через системный выбор файлов (SAF), без интернета ----------
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -121,22 +130,64 @@ fun BonusCardsApp(vm: CardsViewModel) {
     ) { uri ->
         if (uri != null) {
             when (val result = readTextFromUri(context, uri, MAX_IMPORT_BYTES)) {
-                is ReadResult.Ok -> showToast(vm.importBackup(result.text).message)
-                ReadResult.TooLarge -> showToast("Файл слишком большой — это не резервная копия")
-                ReadResult.Error -> showToast("Не удалось прочитать файл")
+                is UriReadResult.Ok -> showToast(vm.importBackup(result.text).message)
+                UriReadResult.TooLarge -> showToast("Файл слишком большой — это не резервная копия")
+                UriReadResult.Error -> showToast("Не удалось прочитать файл")
+            }
+        }
+    }
+    // ---------- Автобэкап: выбор папки через SAF ----------
+    val backupFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            vm.setBackupFolder(uri)
+            val folder = vm.backupFolderName ?: "выбранная папка"
+            if (vm.cards.isNotEmpty()) {
+                vm.saveBackupNow { message -> showToast(message) }
+            } else {
+                showToast("Автобэкап включён: папка «$folder»")
             }
         }
     }
 
     val viewerCard = viewerId?.let { id -> vm.cards.firstOrNull { it.id == id } }
+    val quickCard = quickActionsCardId?.let { id -> vm.cards.firstOrNull { it.id == id } }
     val activeForm = formConfig
-    val overlayOpen = viewerCard != null || activeForm != null || menuOpen || scannerOpen || transferOpen || receiveOpen
-    val lightSystemBars = !scannerOpen && !receiveOpen &&
-        (transferOpen || (viewerCard != null && activeForm == null))
+    val overlayOpen = viewerCard != null || activeForm != null || menuOpen || quickCard != null ||
+        scannerOpen || scanCardOpen || scannedCardValue != null || transferOpen || receiveOpen
+
+    // Иконки системных панелей: на белых экранах просмотра/переноса и в светлой теме — тёмные,
+    // на чёрном фоне сканера — светлые.
+    val darkOverlay = scannerOpen || receiveOpen || scanCardOpen
+    val whiteOverlay = transferOpen || (viewerCard != null && activeForm == null)
+    val lightSystemBars = when {
+        darkOverlay -> false
+        whiteOverlay -> true
+        else -> !LocalPalette.current.dark
+    }
     SetSystemBars(lightIcons = lightSystemBars)
+
     // Кадры QR-переноса пересобираются только при открытии экрана или изменении списка карт.
     val transferFrames = remember(transferOpen, vm.cards) {
         if (transferOpen) QrTransfer.encodeFrames(vm.cards) else emptyList()
+    }
+
+    // Общая функция удаления с тостом «Вернуть».
+    val deleteWithUndo: (ru.alexeyrulev.bonuscards.core.Card) -> Unit = { card ->
+        val removed = vm.deleteCardReturning(card.id)
+        if (removed != null) {
+            showUndoToast("Карта «${card.name}» удалена", "Вернуть") {
+                toastMessage = null
+                if (vm.restoreCard(removed)) {
+                    showToast("Карта «${card.name}» возвращена")
+                } else {
+                    showToast("Не удалось вернуть карту: проверьте свободное место")
+                }
+            }
+        } else {
+            showToast("Не удалось сохранить изменения")
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(BgColor)) {
@@ -148,13 +199,21 @@ fun BonusCardsApp(vm: CardsViewModel) {
             activeFilter = vm.effectiveFilter,
             favoritesCount = vm.favoritesCount,
             onFilterChange = { vm.filter = it },
+            sort = vm.sort,
+            onSortChange = { vm.updateSort(it) },
             onAdd = {
                 menuOpen = false
+                quickActionsCardId = null
                 formConfig = CardFormConfig()
             },
             onOpenMenu = { menuOpen = true },
             onOpenCard = { id ->
+                quickActionsCardId = null
                 viewerId = id
+                vm.recordCardOpened(id)
+            },
+            onLongPressCard = { id ->
+                quickActionsCardId = id
             },
             onToggleFav = { id ->
                 val card = vm.cards.firstOrNull { it.id == id }
@@ -167,6 +226,42 @@ fun BonusCardsApp(vm: CardsViewModel) {
                 }
             },
         )
+
+        // ---------- Быстрые действия по долгому нажатию на карточке ----------
+        if (quickCard != null && viewerCard == null && activeForm == null) {
+            CardQuickActionsOverlay(
+                card = quickCard,
+                onDismiss = { quickActionsCardId = null },
+                onToggleFav = {
+                    quickActionsCardId = null
+                    val wasFav = quickCard.fav
+                    if (vm.toggleFav(quickCard.id)) {
+                        showToast(
+                            if (wasFav) "«${quickCard.name}» убрана из избранного"
+                            else "«${quickCard.name}» в избранном",
+                        )
+                    } else {
+                        showToast("Не удалось сохранить изменения")
+                    }
+                },
+                onEdit = {
+                    quickActionsCardId = null
+                    formConfig = CardFormConfig(
+                        editingId = quickCard.id,
+                        name = quickCard.name,
+                        number = quickCard.number,
+                        format = quickCard.format,
+                        note = quickCard.note,
+                        color = quickCard.color,
+                        fav = quickCard.fav,
+                    )
+                },
+                onDelete = {
+                    quickActionsCardId = null
+                    deleteWithUndo(quickCard)
+                },
+            )
+        }
 
         // ---------- Полноэкранный просмотр карты ----------
         if (viewerCard != null && activeForm == null) {
@@ -197,20 +292,12 @@ fun BonusCardsApp(vm: CardsViewModel) {
                     )
                 },
                 onDelete = {
-                    val name = viewerCard.name
-                    val removed = vm.deleteCardReturning(viewerCard.id)
-                    if (removed != null) {
-                        viewerId = null
-                        showUndoToast("Карта «$name» удалена", "Вернуть") {
-                            toastMessage = null
-                            if (vm.restoreCard(removed)) {
-                                showToast("Карта «$name» возвращена")
-                            } else {
-                                showToast("Не удалось вернуть карту: проверьте свободное место")
-                            }
-                        }
-                    } else {
-                        showToast("Не удалось сохранить изменения")
+                    viewerId = null
+                    deleteWithUndo(viewerCard)
+                },
+                onShare = {
+                    if (!shareText(context, viewerCard.name, formatNumberDots(viewerCard.number))) {
+                        showToast("Не удалось открыть меню «Поделиться»")
                     }
                 },
             )
@@ -248,13 +335,17 @@ fun BonusCardsApp(vm: CardsViewModel) {
             )
         }
 
-        // ---------- Меню: перенос по QR, экспорт, импорт, приватность ----------
+        // ---------- Меню: оформление, перенос по QR, автобэкап, приватность ----------
         if (menuOpen) {
             MenuOverlay(
                 totalCards = vm.cards.size,
                 favoritesCount = vm.favoritesCount,
                 versionLabel = APP_VERSION_LABEL,
+                themeMode = vm.themeMode,
+                backupFolderName = vm.backupFolderName,
+                backupLastSaved = vm.backupLastSaved,
                 onClose = { menuOpen = false },
+                onThemeModeChange = { vm.updateThemeMode(it) },
                 onTransfer = {
                     menuOpen = false
                     if (vm.cards.isEmpty()) {
@@ -268,6 +359,10 @@ fun BonusCardsApp(vm: CardsViewModel) {
                     qrCollector.reset()
                     receiveHint = RECEIVE_HINT_DEFAULT
                     receiveOpen = true
+                },
+                onScanCard = {
+                    menuOpen = false
+                    scanCardOpen = true
                 },
                 onExport = {
                     val json = vm.exportJson()
@@ -290,6 +385,28 @@ fun BonusCardsApp(vm: CardsViewModel) {
                     } catch (_: Exception) {
                         showToast("Не удалось прочитать файл")
                     }
+                },
+                onShareBackup = {
+                    val json = vm.exportJson()
+                    if (json == null) {
+                        showToast(exportEmptyMessage())
+                    } else if (!shareText(context, "Резервная копия бонусных карт", json)) {
+                        showToast("Не удалось открыть меню «Поделиться»")
+                    }
+                },
+                onChooseBackupFolder = {
+                    try {
+                        backupFolderLauncher.launch(null)
+                    } catch (_: Exception) {
+                        showToast("Не удалось выбрать папку")
+                    }
+                },
+                onSaveBackupNow = {
+                    vm.saveBackupNow { message -> showToast(message) }
+                },
+                onDisableBackup = {
+                    vm.clearBackupFolder()
+                    showToast("Автобэкап отключён")
                 },
             )
         }
@@ -340,8 +457,7 @@ fun BonusCardsApp(vm: CardsViewModel) {
             ScannerOverlay(
                 onClose = { scannerOpen = false },
                 onScanned = { raw ->
-                    val stripped = raw.replace(Regex("^\\][A-Z]\\d"), "")
-                    val value = cleanNumber(stripped)
+                    val value = cleanScannedCode(raw)
                     if (value.isNotEmpty()) {
                         vibrateOnScan(context)
                         scannedValue = value
@@ -350,6 +466,38 @@ fun BonusCardsApp(vm: CardsViewModel) {
                     }
                 },
                 onToast = showToast,
+            )
+        }
+
+        // ---------- Сканер чужой карты из меню: только посмотреть/скопировать номер ----------
+        if (scanCardOpen) {
+            ScannerOverlay(
+                onClose = { scanCardOpen = false },
+                title = "Сканировать карту",
+                hint = "Наведите камеру на штрихкод карты",
+                onScanned = { raw ->
+                    val value = cleanScannedCode(raw)
+                    if (value.isNotEmpty()) {
+                        vibrateOnScan(context)
+                        scanCardOpen = false
+                        scannedCardValue = value
+                    }
+                },
+                onToast = showToast,
+            )
+        }
+        scannedCardValue?.let { value ->
+            ScanResultOverlay(
+                value = value,
+                onDismiss = { scannedCardValue = null },
+                onCopy = {
+                    if (copyToClipboard(context, "Номер карты", value)) {
+                        scannedCardValue = null
+                        showToast("Номер скопирован в буфер обмена")
+                    } else {
+                        showToast("Не удалось скопировать номер")
+                    }
+                },
             )
         }
 
@@ -422,38 +570,5 @@ private fun ToastHost(toast: ToastMessage, overlayOpen: Boolean, onAction: () ->
                 }
             }
         }
-    }
-}
-
-private fun readTextFromUri(context: Context, uri: Uri, maxBytes: Int): ReadResult {
-    return try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                total += read
-                if (total > maxBytes) return ReadResult.TooLarge
-                out.write(buffer, 0, read)
-            }
-            ReadResult.Ok(out.toByteArray().toString(Charsets.UTF_8).trimStart('\uFEFF'))
-        } ?: ReadResult.Error
-    } catch (_: Exception) {
-        ReadResult.Error
-    }
-}
-
-private fun writeTextToUri(context: Context, uri: Uri, text: String): Boolean {
-    return try {
-        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: return false
-        stream.use {
-            it.write(text.toByteArray(Charsets.UTF_8))
-            it.flush()
-        }
-        true
-    } catch (_: Exception) {
-        false
     }
 }
