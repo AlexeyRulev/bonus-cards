@@ -1,5 +1,5 @@
 /* Service worker: офлайн-режим для «Бонусных карт» */
-const CACHE = 'bonus-cards-v3';
+const CACHE = 'bonus-cards-v4';
 const ASSETS = [
   './',
   './index.html',

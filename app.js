@@ -6,6 +6,7 @@
 
   // ---------- Константы ----------
   const STORAGE_KEY = 'bonus-cards-v1';
+  const STORAGE_BACKUP_PREFIX = 'bonus-cards-v1-backup-';
   const COLORS = [
     { name: 'Фиолетовый', value: '#6d5efc' },
     { name: 'Синий', value: '#2563eb' },
@@ -19,9 +20,14 @@
   ];
   const FORMATS = ['auto', 'CODE128', 'EAN13', 'EAN8', 'UPC', 'CODE39', 'ITF14', 'QR'];
   const FORMAT_NAMES = {
-    CODE128: 'Code 128', EAN13: 'EAN-13', EAN8: 'EAN-8', UPC: 'UPC-A',
+    CODE128: 'Code 128', EAN13: 'EAN-13', EAN8: 'EAN-8', UPC: 'UPC-A', UPCE: 'UPC-E', 'UPC-E': 'UPC-E',
     CODE39: 'Code 39', ITF14: 'ITF-14', QR: 'QR-код'
   };
+  // Подпись формата: 6 цифр в формате UPC — это сокращённый UPC-E
+  function formatLabel(format, value) {
+    if (format === 'UPC' && /^\d{6}$/.test(String(value || ''))) return 'UPC-E';
+    return FORMAT_NAMES[format] || format;
+  }
   const FORMAT_HINTS = {
     CODE128: 'Подойдёт любой номер: цифры, латинские буквы, знаки.',
     EAN13: 'Нужны 13 цифр с верной контрольной или ровно 12 — контрольная добавится сама.',
@@ -156,6 +162,9 @@
   let wakeLock = null;
   let installPrompt = null;
   let storageOk = true;
+  let storageCorrupt = false;
+  let storageCorruptBackupKey = null;
+  let invalidCardsCount = 0;
 
   // ---------- DOM ----------
   const $ = (id) => document.getElementById(id);
@@ -176,7 +185,7 @@
     menuInstallSub: $('menuInstallSub'), exportBtn: $('exportBtn'), importBtn: $('importBtn'),
     importFile: $('importFile'), menuVersion: $('menuVersion'),
     scanner: $('scanner'), scanClose: $('scanClose'), scanVideo: $('scanVideo'),
-    scanHint: $('scanHint'),
+    scanHint: $('scanHint'), storageNotice: $('storageNotice'),
     toast: $('toast')
   };
 
@@ -197,26 +206,102 @@
     };
   }
 
-  function loadCards() {
+  function backupRawStorage(raw, kind) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter(c => c && typeof c === 'object' && String(c.id || '') && String(c.name || '').trim() && cleanNumber(c.number))
-        .map(normalizeCard);
+      const d = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+        '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+      let key = STORAGE_BACKUP_PREFIX + kind + '-' + stamp;
+      let i = 1;
+      while (localStorage.getItem(key) !== null) {
+        key = STORAGE_BACKUP_PREFIX + kind + '-' + stamp + '-' + (i++);
+      }
+      localStorage.setItem(key, raw);
+      return key;
     } catch (e) {
-      return [];
+      return null;
     }
   }
 
+  function loadCards() {
+    storageCorrupt = false;
+    storageCorruptBackupKey = null;
+    invalidCardsCount = 0;
+    let raw;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (e) {
+      storageCorrupt = true;
+      return [];
+    }
+    if (raw === null) return [];
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      storageCorrupt = true;
+      storageCorruptBackupKey = backupRawStorage(raw, 'corrupt');
+      return [];
+    }
+    if (!Array.isArray(parsed)) {
+      storageCorrupt = true;
+      storageCorruptBackupKey = backupRawStorage(raw, 'corrupt');
+      return [];
+    }
+    const valid = [];
+    let invalid = 0;
+    parsed.forEach(c => {
+      if (c && typeof c === 'object' && String(c.id || '') && String(c.name || '').trim() && cleanNumber(c.number)) {
+        valid.push(normalizeCard(c));
+      } else {
+        invalid++;
+      }
+    });
+    if (invalid > 0) {
+      invalidCardsCount = invalid;
+      storageCorruptBackupKey = backupRawStorage(raw, 'invalid');
+    }
+    return valid;
+  }
+
+  function updateStorageNotice() {
+    if (!el.storageNotice) return;
+    let text = '';
+    if (storageCorrupt) {
+      text = 'Не удалось прочитать сохранённые карты: данные повреждены.';
+      if (storageCorruptBackupKey) {
+        text += ' Копия повреждённых данных сохранена в браузере (' + storageCorruptBackupKey + ').';
+      } else {
+        text += ' Сохранить копию повреждённых данных не удалось.';
+      }
+      text += ' Сохранение новых изменений остановлено, чтобы не затереть старые данные.';
+    } else if (invalidCardsCount > 0) {
+      text = 'Не удалось прочитать часть карт: ' + invalidCardsCount + ' ' +
+        plural(invalidCardsCount, ['запись', 'записи', 'записей']) + '.';
+      if (storageCorruptBackupKey) {
+        text += ' Исходные данные сохранены в браузере (' + storageCorruptBackupKey + ').';
+      } else {
+        text += ' Сохранить копию исходных данных не удалось.';
+      }
+    }
+    el.storageNotice.textContent = text;
+    el.storageNotice.classList.toggle('hidden', !text);
+  }
+
   function saveCards() {
+    if (storageCorrupt) {
+      toast('Хранилище повреждено — сохранение остановлено, чтобы не потерять данные');
+      return false;
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
       storageOk = true;
+      return true;
     } catch (e) {
       if (storageOk) toast('Не удалось сохранить: в браузере отключено хранилище');
       storageOk = false;
+      return false;
     }
   }
 
@@ -381,8 +466,11 @@
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', 'Штрихкод');
+    // 6 цифр в формате UPC — это UPC-E; JsBarcode ждёт для него отдельный формат UPCE
+    const jsFormat = resolved.format === 'UPC' && /^\d{6}$/.test(String(resolved.value || ''))
+      ? 'UPCE' : resolved.format;
     const options = {
-      format: resolved.format,
+      format: jsFormat,
       displayValue: o.displayValue !== false,
       height: o.height || 100,
       width: o.width || 2,
@@ -394,7 +482,7 @@
       lineColor: '#000000',
       background: '#ffffff',
       valid: function (isValid) {
-        if (!isValid) lastRenderError = 'Номер не подходит для ' + (FORMAT_NAMES[resolved.format] || resolved.format);
+        if (!isValid) lastRenderError = 'Номер не подходит для ' + formatLabel(resolved.format, resolved.value);
       }
     };
     try {
@@ -565,6 +653,10 @@
   }
 
   function toggleFav(id) {
+    if (storageCorrupt) {
+      toast('Хранилище повреждено — сохранение остановлено, чтобы не потерять данные');
+      return;
+    }
     const c = getCard(id);
     if (!c) return;
     const posBefore = new Map();
@@ -822,11 +914,12 @@
     if (!it) return;
     currentPresetName = it.name;
     el.fName.value = it.name;
-    // Если карта уже была сохранена с другим цветом — не перекрашиваем её при смене магазина
+    // Если карта уже была сохранена с другим цветом — не перекрашиваем её при смене магазина.
+    // При редактировании также не меняем формат, выбранный пользователем.
     const keepColor = editingId ? (getCard(editingId) || {}).color : null;
     if (!keepColor) currentColor = it.color;
     markField(el.fName, false);
-    el.fFormat.value = it.format;
+    if (!editingId) el.fFormat.value = it.format;
     closeStoreList();
     syncColors();
     schedulePreview(true);
@@ -890,11 +983,14 @@
       }
       const matched = findStoreByName(el.fName.value);
       if (matched) {
-        // пользователь ввёл или вставил точное название — подставляем цвет и формат шаблона
+        // пользователь ввёл или вставил точное название — подставляем цвет и формат шаблона.
+        // При редактировании существующей карты формат не меняем.
         if (currentPresetName !== matched.name) {
           currentPresetName = matched.name;
-          el.fFormat.value = matched.format;
-          if (!editingId) currentColor = matched.color;
+          if (!editingId) {
+            el.fFormat.value = matched.format;
+            currentColor = matched.color;
+          }
           syncColors();
           schedulePreview(true);
         }
@@ -966,6 +1062,10 @@
   }
 
   function openSheet(card, fromViewer) {
+    if (storageCorrupt) {
+      toast('Хранилище повреждено — сохранение остановлено, чтобы не потерять данные');
+      return;
+    }
     editingId = card ? card.id : null;
     formFromViewer = !!(card && fromViewer);
     currentPresetName = card ? (findStoreByName(card.name) || {}).name || null : null;
@@ -1012,6 +1112,8 @@
   }
 
   function closeSheet() {
+    // Закрытие формы во время запроса камеры должно отменять сканер
+    stopScanner();
     el.sheet.classList.add('hidden');
     closeStoreList();
     editingId = null;
@@ -1070,7 +1172,7 @@
       el.previewCaption.classList.add('error');
       return;
     }
-    const fname = shown === 'QR' ? 'QR-код' : (FORMAT_NAMES[shown] || shown);
+    const fname = shown === 'QR' ? 'QR-код' : formatLabel(shown, resolved.value);
     let caption;
     if (selected === 'auto') caption = '<b>' + fname + '</b> — формат выбран автоматически.';
     else if (shown !== selected) caption = '<b>' + fname + '</b> — использован вместо ' + (FORMAT_NAMES[selected] || selected) + '.';
@@ -1086,6 +1188,10 @@
   function submitForm() {
     // Защита от повторной отправки: форма уже закрыта — карта уже сохранена
     if (el.sheet.classList.contains('hidden')) return;
+    if (storageCorrupt) {
+      toast('Хранилище повреждено — сохранение остановлено, чтобы не потерять данные');
+      return;
+    }
     const name = el.fName.value.trim().replace(/\s+/g, ' ');
     const number = cleanNumber(el.fNumber.value);
     const selected = el.fFormat.value;
@@ -1206,6 +1312,10 @@
   }
 
   function importFromText(text) {
+    if (storageCorrupt) {
+      toast('Хранилище повреждено — импорт остановлен, чтобы не перезаписать данные');
+      return;
+    }
     if (!text || !text.trim()) { toast('Файл пустой'); return; }
     let data;
     try {
@@ -1328,40 +1438,114 @@
   let scanRaf = 0;
   let scanDetector = null;
   let scanActive = false;
+  let scanOpening = false;
+  let scanToken = 0;
 
   function scanSupported() {
     return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia &&
       'BarcodeDetector' in window && window.isSecureContext);
   }
 
+  // Приводит код и формат от BarcodeDetector к форматам приложения.
+  // Дублирует mapScannedCode в android/core/.../ScannerFormat.kt — таблицы и тексты должны совпадать.
+  function cleanScannedCode(raw) {
+    return cleanNumber(String(raw == null ? '' : raw).replace(/^\][A-Z]\d/, ''));
+  }
+
+  function mapScannedCode(rawFormat, rawValue) {
+    const value = cleanScannedCode(rawValue);
+    const token = String(rawFormat == null ? '' : rawFormat).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const result = (format, warning, normalized) => ({
+      value: normalized == null ? value : normalized,
+      format: format,
+      warning: warning || null
+    });
+    switch (token) {
+      case 'qrcode':
+      case 'qr':
+        return result('QR');
+      case 'ean13':
+        return result('EAN13');
+      case 'ean8':
+        return result('EAN8');
+      case 'upca':
+        return result('UPC');
+      case 'upce':
+        if (value.length === 6 && /^\d+$/.test(value)) return result('UPC');
+        // BarcodeDetector отдаёт UPC-E как 0 + 6 цифр + контрольная
+        if (value.length === 8 && /^\d+$/.test(value) && value[0] === '0') {
+          return result('UPC', null, value.substring(1, 7));
+        }
+        if (value.length === 8 && /^\d+$/.test(value) && value[0] === '1') {
+          return result('auto', 'UPC-E с системой нумерации 1 не поддерживается — проверьте номер и формат');
+        }
+        return result('UPC');
+      case 'code128':
+        return result('CODE128');
+      case 'code39':
+        return result('CODE39');
+      case 'itf':
+      case 'itf14':
+        if (value.length === 14 && /^\d+$/.test(value)) return result('ITF14');
+        return result('auto', 'штрихкод ITF не похож на ITF-14 — проверьте номер и формат');
+      case 'code93':
+        return result('auto', 'формат Code 93 не поддерживается — выберите формат вручную');
+      case 'codabar':
+        return result('auto', 'формат Codabar не поддерживается — выберите формат вручную');
+      case '':
+        return result('auto');
+      default:
+        return result('auto', 'формат ' + rawFormat + ' не поддерживается — выберите формат вручную');
+    }
+  }
+
   async function openScanner() {
+    if (scanOpening || scanActive) return;
     if (!scanSupported()) {
       toast('Сканер камеры работает в Chrome/Edge на Android и в Safari на iPhone (по HTTPS). Введите номер вручную');
       return;
     }
+    const token = ++scanToken;
+    scanOpening = true;
     try {
-      const supported = await window.BarcodeDetector.getSupportedFormats();
-      const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'code_93', 'codabar'];
-      const formats = wanted.filter(f => supported.includes(f));
-      scanDetector = new window.BarcodeDetector(formats.length ? { formats } : undefined);
-    } catch (e) {
-      try { scanDetector = new window.BarcodeDetector(); } catch (err) { scanDetector = null; }
+      try {
+        const supported = await window.BarcodeDetector.getSupportedFormats();
+        const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'code_93', 'codabar'];
+        const formats = wanted.filter(f => supported.includes(f));
+        scanDetector = new window.BarcodeDetector(formats.length ? { formats } : undefined);
+      } catch (e) {
+        try { scanDetector = new window.BarcodeDetector(); } catch (err) { scanDetector = null; }
+      }
+      // Пока шло определение форматов, сканер могли закрыть или отменить
+      if (token !== scanToken) return;
+      if (!scanDetector) { toast('Сканер не поддерживается этим браузером'); return; }
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false
+        });
+      } catch (e) {
+        if (token === scanToken) {
+          toast(e && e.name === 'NotAllowedError' ? 'Нет доступа к камере — разрешите его в настройках браузера' : 'Не удалось открыть камеру');
+        }
+        return;
+      }
+      // Запрос камеры завершился уже после закрытия формы — сразу гасим поток
+      if (token !== scanToken) {
+        stream.getTracks().forEach(t => { try { t.stop(); } catch (e) { /* ignore */ } });
+        return;
+      }
+      scanStream = stream;
+      scanActive = true;
+      el.scanner.classList.remove('hidden');
+      el.scanHint.textContent = 'Наведите камеру на штрихкод карты';
+      el.scanVideo.srcObject = scanStream;
+      try { await el.scanVideo.play(); } catch (e) { /* ignore */ }
+      if (token !== scanToken) return;
+      scanLoop();
+    } finally {
+      if (token === scanToken) scanOpening = false;
     }
-    if (!scanDetector) { toast('Сканер не поддерживается этим браузером'); return; }
-    try {
-      scanStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false
-      });
-    } catch (e) {
-      toast(e && e.name === 'NotAllowedError' ? 'Нет доступа к камере — разрешите его в настройках браузера' : 'Не удалось открыть камеру');
-      return;
-    }
-    scanActive = true;
-    el.scanner.classList.remove('hidden');
-    el.scanHint.textContent = 'Наведите камеру на штрихкод карты';
-    el.scanVideo.srcObject = scanStream;
-    try { await el.scanVideo.play(); } catch (e) { /* ignore */ }
-    scanLoop();
   }
 
   async function scanLoop() {
@@ -1370,9 +1554,14 @@
     if (v.readyState >= 2 && v.videoWidth > 0 && scanDetector) {
       try {
         const found = await scanDetector.detect(v);
+        if (!scanActive) return;
         if (found && found.length) {
-          const raw = String(found[0].rawValue || '').trim();
-          if (raw) { finishScan(raw); return; }
+          const item = found[0];
+          const raw = String(item.rawValue || '').trim();
+          if (raw) {
+            finishScan(raw, item.format);
+            return;
+          }
         }
       } catch (e) { /* кадр не распознан — пробуем снова */ }
     }
@@ -1380,6 +1569,8 @@
   }
 
   function stopScanner() {
+    scanToken++;
+    scanOpening = false;
     scanActive = false;
     cancelAnimationFrame(scanRaf);
     if (scanStream) {
@@ -1391,17 +1582,21 @@
     el.scanner.classList.add('hidden');
   }
 
-  function finishScan(raw) {
+  function finishScan(raw, rawFormat) {
     stopScanner();
-    // Убираем служебные префиксы некоторых форматов (например, ]C1 или ]E0)
-    const value = raw.replace(/^\][A-Z]\d/, '').trim();
-    el.fNumber.value = cleanNumber(value);
+    const mapped = mapScannedCode(rawFormat, raw);
+    if (!mapped.value) return;
+    el.fNumber.value = cleanNumber(mapped.value);
     markField(el.fNumber, false);
-    // Формат остаётся «Авто» — приложение само подберёт подходящий
-    el.fFormat.value = 'auto';
+    // Передаём формат от сканера в форму, чтобы QR из цифр не стал линейным кодом
+    el.fFormat.value = FORMATS.includes(mapped.format) ? mapped.format : 'auto';
     currentPresetName = null;
     schedulePreview(true);
-    toast('Код отсканирован: ' + value.slice(0, 40));
+    if (mapped.warning) {
+      toast('Код отсканирован, но ' + mapped.warning);
+    } else {
+      toast('Код отсканирован: ' + mapped.value.slice(0, 40));
+    }
   }
 
   // ---------- Toast ----------
@@ -1467,6 +1662,10 @@
     openSheet(c, true);
   });
   el.viewerDelete.addEventListener('click', () => {
+    if (storageCorrupt) {
+      toast('Хранилище повреждено — удаление остановлено, чтобы не потерять данные');
+      return;
+    }
     const c = getCard(currentId);
     if (!c) return;
     if (!window.confirm('Удалить карту «' + c.name + '»? Это действие нельзя отменить.')) return;
@@ -1493,6 +1692,19 @@
   el.fFormat.addEventListener('change', () => schedulePreview(true));
   el.scanBtn.addEventListener('click', openScanner);
   el.scanClose.addEventListener('click', stopScanner);
+
+  // Изменения из другой вкладки: перечитываем карты, чтобы не перетереть их своими
+  window.addEventListener('storage', (e) => {
+    if (e.key !== null && e.key !== STORAGE_KEY) return;
+    cards = loadCards();
+    if (currentId) {
+      if (getCard(currentId)) openViewer(currentId);
+      else closeViewer();
+    }
+    if (!el.menu.classList.contains('hidden')) openMenuPanel();
+    render();
+    updateStorageNotice();
+  });
 
   // Закрытие оверлеев по клику на фон
   el.sheet.addEventListener('click', (e) => { if (e.target === el.sheet) closeSheet(); });
@@ -1524,10 +1736,12 @@
     syncColors();
     setupStoreCombo();
     if (scanSupported()) el.scanBtn.classList.remove('hidden');
-    el.menuVersion.textContent = 'Бонусные карты · версия 1.2';
+    el.menuVersion.textContent = 'Бонусные карты · версия 1.2.1';
     updateInstallUI();
+    updateStorageNotice();
     render();
     updatePreview();
+    if (storageCorrupt) toast('Не удалось прочитать карты: данные повреждены');
 
     if ('serviceWorker' in navigator && window.isSecureContext && /^https?:$/.test(location.protocol)) {
       window.addEventListener('load', () => {
