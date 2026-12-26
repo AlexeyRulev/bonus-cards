@@ -38,11 +38,14 @@ import ru.alexeyrulev.bonuscards.UriReadResult
 import ru.alexeyrulev.bonuscards.copyToClipboard
 import ru.alexeyrulev.bonuscards.core.QrTransfer
 import ru.alexeyrulev.bonuscards.core.QrTransferCollector
+import ru.alexeyrulev.bonuscards.core.ScannedCode
 import ru.alexeyrulev.bonuscards.core.TransferScanResult
 import ru.alexeyrulev.bonuscards.core.cleanScannedCode
 import ru.alexeyrulev.bonuscards.core.exportEmptyMessage
 import ru.alexeyrulev.bonuscards.core.formatNumberDots
+import ru.alexeyrulev.bonuscards.core.mapScannedCode
 import ru.alexeyrulev.bonuscards.core.normalizeName
+import ru.alexeyrulev.bonuscards.core.scannedCodeToast
 import ru.alexeyrulev.bonuscards.readTextFromUri
 import ru.alexeyrulev.bonuscards.shareText
 import ru.alexeyrulev.bonuscards.writeTextToUri
@@ -50,7 +53,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private const val MAX_IMPORT_BYTES = 2 * 1024 * 1024
-private const val APP_VERSION_LABEL = "Бонусные карты · версия 1.2"
+private const val APP_VERSION_LABEL = "Бонусные карты · версия 1.2.1"
 
 private data class ToastMessage(
     val id: Int,
@@ -74,7 +77,7 @@ fun BonusCardsApp(vm: CardsViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     var quickActionsCardId by remember { mutableStateOf<String?>(null) }
     var scannerOpen by remember { mutableStateOf(false) }
-    var scannedValue by remember { mutableStateOf<String?>(null) }
+    var scannedCode by remember { mutableStateOf<ScannedCode?>(null) }
     var scanCardOpen by remember { mutableStateOf(false) }
     var scannedCardValue by remember { mutableStateOf<String?>(null) }
     var transferOpen by remember { mutableStateOf(false) }
@@ -173,6 +176,9 @@ fun BonusCardsApp(vm: CardsViewModel) {
         if (transferOpen) QrTransfer.encodeFrames(vm.cards) else emptyList()
     }
 
+    val saveBlockedMessage = "Хранилище повреждено — сохранение остановлено, чтобы не потерять данные"
+    val saveFailureMessage = if (vm.storageBlocked) saveBlockedMessage else "Не удалось сохранить изменения"
+
     // Общая функция удаления с тостом «Вернуть».
     val deleteWithUndo: (ru.alexeyrulev.bonuscards.core.Card) -> Unit = { card ->
         val removed = vm.deleteCardReturning(card.id)
@@ -182,11 +188,11 @@ fun BonusCardsApp(vm: CardsViewModel) {
                 if (vm.restoreCard(removed)) {
                     showToast("Карта «${card.name}» возвращена")
                 } else {
-                    showToast("Не удалось вернуть карту: проверьте свободное место")
+                    showToast(saveFailureMessage)
                 }
             }
         } else {
-            showToast("Не удалось сохранить изменения")
+            showToast(saveFailureMessage)
         }
     }
 
@@ -201,10 +207,15 @@ fun BonusCardsApp(vm: CardsViewModel) {
             onFilterChange = { vm.filter = it },
             sort = vm.sort,
             onSortChange = { vm.updateSort(it) },
+            storageNotice = vm.storageNotice,
             onAdd = {
-                menuOpen = false
-                quickActionsCardId = null
-                formConfig = CardFormConfig()
+                if (vm.storageBlocked) {
+                    showToast(saveBlockedMessage)
+                } else {
+                    menuOpen = false
+                    quickActionsCardId = null
+                    formConfig = CardFormConfig()
+                }
             },
             onOpenMenu = { menuOpen = true },
             onOpenCard = { id ->
@@ -222,7 +233,7 @@ fun BonusCardsApp(vm: CardsViewModel) {
                         if (card.fav) "«${card.name}» убрана из избранного" else "«${card.name}» в избранном",
                     )
                 } else {
-                    showToast("Не удалось сохранить изменения")
+                    showToast(saveFailureMessage)
                 }
             },
         )
@@ -241,7 +252,7 @@ fun BonusCardsApp(vm: CardsViewModel) {
                             else "«${quickCard.name}» в избранном",
                         )
                     } else {
-                        showToast("Не удалось сохранить изменения")
+                        showToast(saveFailureMessage)
                     }
                 },
                 onEdit = {
@@ -275,7 +286,7 @@ fun BonusCardsApp(vm: CardsViewModel) {
                             else "«${viewerCard.name}» в избранном",
                         )
                     } else {
-                        showToast("Не удалось сохранить изменения")
+                        showToast(saveFailureMessage)
                     }
                 },
                 onEdit = {
@@ -307,12 +318,13 @@ fun BonusCardsApp(vm: CardsViewModel) {
         if (activeForm != null) {
             CardFormOverlay(
                 config = activeForm,
-                scannedValue = scannedValue,
-                onScanConsumed = { scannedValue = null },
+                scanned = scannedCode,
+                onScanConsumed = { scannedCode = null },
                 onRequestScanner = { scannerOpen = true },
                 onClose = { formConfig = null },
                 onToast = showToast,
                 findDuplicate = { number -> vm.findDuplicateByNumber(number, activeForm.editingId) },
+                saveErrorMessage = if (vm.storageBlocked) saveBlockedMessage else null,
                 onSave = { draft ->
                     val editingId = activeForm.editingId
                     if (editingId != null) {
@@ -427,7 +439,8 @@ fun BonusCardsApp(vm: CardsViewModel) {
                 title = "Приём карт",
                 hint = receiveHint,
                 continuous = true,
-                onScanned = { raw ->
+
+                onScanned = { raw, _ ->
                     when (val result = qrCollector.accept(raw)) {
                         TransferScanResult.NotTransfer -> {
                             if (qrCollector.receivedCount == 0) {
@@ -456,13 +469,13 @@ fun BonusCardsApp(vm: CardsViewModel) {
         if (scannerOpen) {
             ScannerOverlay(
                 onClose = { scannerOpen = false },
-                onScanned = { raw ->
-                    val value = cleanScannedCode(raw)
-                    if (value.isNotEmpty()) {
+                onScanned = { raw, rawFormat ->
+                    val mapped = mapScannedCode(rawFormat, raw)
+                    if (mapped.value.isNotEmpty()) {
                         vibrateOnScan(context)
-                        scannedValue = value
+                        scannedCode = mapped
                         scannerOpen = false
-                        showToast("Код отсканирован: ${value.take(40)}")
+                        showToast(scannedCodeToast(mapped))
                     }
                 },
                 onToast = showToast,
@@ -475,7 +488,7 @@ fun BonusCardsApp(vm: CardsViewModel) {
                 onClose = { scanCardOpen = false },
                 title = "Сканировать карту",
                 hint = "Наведите камеру на штрихкод карты",
-                onScanned = { raw ->
+                onScanned = { raw, _ ->
                     val value = cleanScannedCode(raw)
                     if (value.isNotEmpty()) {
                         vibrateOnScan(context)

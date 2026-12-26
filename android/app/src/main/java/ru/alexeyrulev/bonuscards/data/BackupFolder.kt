@@ -1,5 +1,6 @@
 package ru.alexeyrulev.bonuscards.data
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -12,8 +13,9 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Автобэкап в выбранную пользователем папку через SAF (Storage Access Framework).
- * Папка выбирается один раз; копия сохраняется в файл `bonus-cards-backup-ГГГГ-ММ-ДД.json`
- * (один файл на день, при изменениях перезаписывается). Доступ только к выбранной папке,
+ * Папка выбирается один раз; копия сохраняется в файл `bonus-cards-backup-ГГГГ-ММ-ДД.json`.
+ * При повторной записи в тот же день предыдущая версия сохраняется рядом в
+ * `bonus-cards-backup-ГГГГ-ММ-ДД.prev.json`. Доступ только к выбранной папке,
  * без разрешений на хранилище и без интернета.
  */
 object BackupFolder {
@@ -22,6 +24,10 @@ object BackupFolder {
 
     fun backupFileName(date: LocalDate = LocalDate.now()): String =
         "bonus-cards-backup-${date.format(DATE_FORMAT)}.json"
+
+    /** Предыдущая версия дневной копии (сохраняется перед перезаписью). */
+    fun previousBackupFileName(date: LocalDate = LocalDate.now()): String =
+        "bonus-cards-backup-${date.format(DATE_FORMAT)}.prev.json"
 
     fun currentStamp(now: LocalDateTime = LocalDateTime.now()): String = now.format(STAMP_FORMAT)
 
@@ -63,7 +69,8 @@ object BackupFolder {
             val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
             val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
             val name = backupFileName(date)
-            var existing: Uri? = null
+            val prevName = previousBackupFileName(date)
+            val found = mutableMapOf<String, Uri>()
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
             resolver.query(
                 childrenUri,
@@ -76,29 +83,56 @@ object BackupFolder {
                 null,
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
-                    if (cursor.getString(1) == name) {
-                        existing = DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(0))
-                        break
+                    val childName = cursor.getString(1)
+                    if (childName == name || childName == prevName) {
+                        found[childName] = DocumentsContract.buildDocumentUriUsingTree(
+                            treeUri,
+                            cursor.getString(0),
+                        )
                     }
                 }
+            }
+            val existing = found[name]
+            if (existing != null) {
+                // Перед перезаписью дневного файла сохраняем его предыдущую версию.
+                // Если прочитать или записать копию не удалось — не трогаем хорошую копию.
+                val previousBytes = try {
+                    resolver.openInputStream(existing)?.use { it.readBytes() }
+                } catch (_: Exception) {
+                    null
+                } ?: return false
+                val prevTarget = found[prevName]
+                    ?: DocumentsContract.createDocument(resolver, parentUri, "application/json", prevName)
+                    ?: return false
+                if (!writeBytes(resolver, prevTarget, previousBytes)) return false
             }
             val target = existing
                 ?: DocumentsContract.createDocument(resolver, parentUri, "application/json", name)
                 ?: return false
-            try {
-                resolver.openOutputStream(target, "wt")?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                    true
-                } ?: false
-            } catch (_: Exception) {
-                // Некоторые провайдеры не поддерживают "wt" — пишем в обычном режиме.
-                resolver.openOutputStream(target, "w")?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                    true
-                } ?: false
-            }
+            writeBytes(resolver, target, json.toByteArray(Charsets.UTF_8))
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun writeBytes(resolver: ContentResolver, target: Uri, bytes: ByteArray): Boolean {
+        val wrote = try {
+            resolver.openOutputStream(target, "wt")?.use { out ->
+                out.write(bytes)
+                out.flush()
+                true
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
+        if (wrote) return true
+        // Некоторые провайдеры не поддерживают "wt" — пишем в обычном режиме.
+        return try {
+            resolver.openOutputStream(target, "w")?.use { out ->
+                out.write(bytes)
+                out.flush()
+                true
+            } ?: false
         } catch (_: Exception) {
             false
         }

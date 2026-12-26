@@ -29,6 +29,16 @@ sealed interface ImportParseResult {
 data class MergeImportResult(val cards: List<Card>, val added: Int, val skipped: Int)
 
 /**
+ * Результат чтения хранилища. Пустое хранилище — это [Ok] с пустым списком,
+ * а нечитаемый файл или JSON без списка карт — [Corrupt]. Отдельные невалидные
+ * карты не теряются молча: они считаются в [Ok.invalidCount].
+ */
+sealed interface StorageDecodeResult {
+    data class Ok(val cards: List<Card>, val invalidCount: Int = 0) : StorageDecodeResult
+    data class Corrupt(val raw: String? = null) : StorageDecodeResult
+}
+
+/**
  * Хранение, экспорт и импорт карт.
  * Формат экспорта полностью совместим с веб-версией (bonus-cards JSON, version 1),
  * поэтому резервные копии переносятся между сайтом и приложением в обе стороны.
@@ -57,25 +67,34 @@ object CardCodec {
         return obj.toString()
     }
 
-    fun decodeStorage(text: String): List<Card> {
+    fun decodeStorage(text: String): StorageDecodeResult {
         val root = try {
             Json.parseToJsonElement(text)
         } catch (e: Exception) {
-            return emptyList()
+            return StorageDecodeResult.Corrupt(text)
         }
         val array: JsonArray = when (root) {
             is JsonArray -> root
-            is JsonObject -> root["cards"] as? JsonArray ?: return emptyList()
-            else -> return emptyList()
+            is JsonObject -> root["cards"] as? JsonArray ?: return StorageDecodeResult.Corrupt(text)
+            else -> return StorageDecodeResult.Corrupt(text)
         }
         val now = System.currentTimeMillis()
-        return array.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            val id = obj.stringValue("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val cards = mutableListOf<Card>()
+        var invalidCount = 0
+        array.forEach { element ->
+            val obj = element as? JsonObject
+            if (obj == null) {
+                invalidCount++
+                return@forEach
+            }
+            val id = obj.stringValue("id")?.takeIf { it.isNotEmpty() }
             val name = (obj.stringValue("name") ?: "").trim()
             val number = cleanNumber(obj.stringValue("number"))
-            if (name.isEmpty() || number.isEmpty()) return@mapNotNull null
-            normalizeStoredCard(
+            if (id == null || name.isEmpty() || number.isEmpty()) {
+                invalidCount++
+                return@forEach
+            }
+            cards += normalizeStoredCard(
                 Card(
                     id = id,
                     name = name,
@@ -90,6 +109,7 @@ object CardCodec {
                 now = now,
             )
         }
+        return StorageDecodeResult.Ok(cards, invalidCount)
     }
 
     /** Экспорт: поля и порядок как в веб-версии, без служебных id/дат. */

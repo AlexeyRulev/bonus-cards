@@ -20,10 +20,11 @@ class CardCodecTest {
 
     @Test fun storageRoundTrip() {
         val json = CardCodec.encodeStorage(sample)
-        val decoded = CardCodec.decodeStorage(json)
-        assertEquals(sample, decoded)
+        val decoded = CardCodec.decodeStorage(json) as StorageDecodeResult.Ok
+        assertEquals(sample, decoded.cards)
+        assertEquals(0, decoded.invalidCount)
         assertTrue(json.contains("\"id\":\"c1\""))
-        assertEquals(2, decoded.size)
+        assertEquals(2, decoded.cards.size)
     }
 
     @Test fun backupRoundTripAndWebCompatibility() {
@@ -116,10 +117,47 @@ class CardCodecTest {
         assertEquals("В файле нет списка карт", (CardCodec.parseImport("42") as ImportParseResult.Error).message)
     }
 
-    @Test fun corruptedStorageReturnsEmpty() {
-        assertTrue(CardCodec.decodeStorage("not json").isEmpty())
-        assertTrue(CardCodec.decodeStorage("{\"cards\": []}").isEmpty())
-        assertTrue(CardCodec.decodeStorage("{}").isEmpty())
+    @Test fun emptyAndCorruptedStorageAreDifferent() {
+        // Пустое, но корректное хранилище
+        val emptyObject = CardCodec.decodeStorage("{\"cards\": []}") as StorageDecodeResult.Ok
+        assertTrue(emptyObject.cards.isEmpty())
+        assertEquals(0, emptyObject.invalidCount)
+        val emptyArray = CardCodec.decodeStorage("[]") as StorageDecodeResult.Ok
+        assertTrue(emptyArray.cards.isEmpty())
+        assertEquals(0, emptyArray.invalidCount)
+
+        // Повреждённое хранилище — не пустой список
+        assertTrue(CardCodec.decodeStorage("not json") is StorageDecodeResult.Corrupt)
+        assertTrue(CardCodec.decodeStorage("") is StorageDecodeResult.Corrupt)
+        assertTrue(CardCodec.decodeStorage("{}") is StorageDecodeResult.Corrupt)
+        assertTrue(CardCodec.decodeStorage("{\"cards\": 42}") is StorageDecodeResult.Corrupt)
+        assertTrue(CardCodec.decodeStorage("42") is StorageDecodeResult.Corrupt)
+    }
+
+    @Test fun invalidCardsAreCountedNotSilentlyDropped() {
+        val json = """
+            {
+              "app": "bonus-cards",
+              "version": 1,
+              "cards": [
+                {"id": "ok1", "name": "Лента", "number": "4600000000008"},
+                {"id": "bad1", "name": "", "number": "123"},
+                {"id": "bad2", "name": "Магнит"},
+                "not an object",
+                {"name": "Без id", "number": "777"},
+                {"id": "ok2", "name": "Озон", "number": "123456", "format": "QR"}
+              ]
+            }
+        """.trimIndent()
+        val decoded = CardCodec.decodeStorage(json) as StorageDecodeResult.Ok
+        assertEquals(listOf("Лента", "Озон"), decoded.cards.map { it.name })
+        assertEquals(4, decoded.invalidCount)
+
+        // То же и для простого массива (формат веб-версии)
+        val webArray = """[{"id":"ok","name":"Ашан","number":"42"},{"id":"","name":"","number":""}]"""
+        val webDecoded = CardCodec.decodeStorage(webArray) as StorageDecodeResult.Ok
+        assertEquals(1, webDecoded.cards.size)
+        assertEquals(1, webDecoded.invalidCount)
     }
 
     @Test fun createAndUpdateNormaliseDraft() {

@@ -56,6 +56,17 @@ class BarcodeResolverTest {
         assertEquals("123456", upcE.value)
         assertEquals(null, upcE.warning)
         assertEquals("UPC-E", formatDisplayName("UPC", upcE.value))
+        assertEquals("UPC-A", formatDisplayName("UPC", "036000291452"))
+        assertEquals("UPC-E", formatDisplayName("UPC", "012345"))
+    }
+
+    @Test fun sixDigitUpcEIsEncodedAsUpceNotUpcA() {
+        // 6 цифр в формате UPC — это UPC-E; в JsBarcode/ZXing для них формат UPCE/UPC_E
+        val resolved = ok("123456", "UPC")
+        assertEquals("UPC", resolved.format)
+        assertEquals("123456", resolved.value)
+        val encoded = BarcodeEncoder.encode(resolved, 800, 200) as EncodeResult.Ok
+        assertEquals("UPC-E", encoded.barcode.shownFormat)
     }
 
     @Test fun autoFallsBackToCode128() {

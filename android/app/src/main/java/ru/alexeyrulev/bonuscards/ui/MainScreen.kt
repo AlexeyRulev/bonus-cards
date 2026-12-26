@@ -82,6 +82,7 @@ fun MainScreen(
     onOpenCard: (String) -> Unit,
     onLongPressCard: (String) -> Unit,
     onToggleFav: (String) -> Unit,
+    storageNotice: String? = null,
 ) {
     Box(modifier = Modifier.fillMaxSize().background(BgColor)) {
         LazyVerticalGrid(
@@ -93,6 +94,11 @@ fun MainScreen(
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 TopBar(totalCards = totalCards, favoritesCount = favoritesCount, onOpenMenu = onOpenMenu)
+            }
+            if (!storageNotice.isNullOrBlank()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    StorageNoticeCard(storageNotice)
+                }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SearchField(query = query, onQueryChange = onQueryChange)
@@ -420,6 +426,32 @@ private fun CardTile(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StorageNoticeCard(text: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(DangerColor.copy(alpha = 0.14f))
+            .border(1.dp, DangerColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = "Хранилище",
+            color = DangerColor,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = text,
+            color = TextColor,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 

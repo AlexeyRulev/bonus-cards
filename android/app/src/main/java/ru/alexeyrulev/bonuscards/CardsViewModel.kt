@@ -18,6 +18,7 @@ import ru.alexeyrulev.bonuscards.core.sortCardsForDisplay
 import ru.alexeyrulev.bonuscards.data.AppSettings
 import ru.alexeyrulev.bonuscards.data.BackupFolder
 import ru.alexeyrulev.bonuscards.data.CardStorage
+import ru.alexeyrulev.bonuscards.data.StorageLoadResult
 import java.time.Instant
 
 data class ImportOutcome(val saved: Boolean, val message: String)
@@ -50,6 +51,14 @@ class CardsViewModel(app: Application) : AndroidViewModel(app) {
     /** Сообщение после импорта из системного меню «Поделиться» — показывается тостом. */
     var shareNotice: String? by mutableStateOf(null)
 
+    /** Сообщение о проблеме с хранилищем при запуске (показывается на главном экране). */
+    var storageNotice: String? by mutableStateOf(null)
+        private set
+
+    /** Хранилище повреждено: сохранение и автобэкап остановлены, чтобы не потерять данные. */
+    var storageBlocked: Boolean by mutableStateOf(false)
+        private set
+
     private var loaded = false
 
     init {
@@ -59,8 +68,32 @@ class CardsViewModel(app: Application) : AndroidViewModel(app) {
     fun load() {
         if (loaded) return
         loaded = true
-        cards = storage.load()
+        val result = storage.load()
+        cards = result.cards
+        storageBlocked = result.corrupt
+        storageNotice = storageNoticeText(result)
         normalizeFilter()
+    }
+
+    private fun storageNoticeText(result: StorageLoadResult): String? {
+        if (result.corrupt) {
+            val copy = if (result.backupName != null) {
+                " Копия исходных данных сохранена: «${result.backupName}»."
+            } else {
+                " Копию исходных данных сохранить не удалось."
+            }
+            return "Не удалось прочитать карты: файл хранилища повреждён.$copy " +
+                "Сохранение и автобэкап остановлены, чтобы не потерять данные."
+        }
+        if (result.invalidCount > 0) {
+            val copy = if (result.backupName != null) {
+                " Исходный файл сохранён в копии «${result.backupName}»."
+            } else {
+                ""
+            }
+            return "Не удалось прочитать часть карт (${result.invalidCount}).$copy"
+        }
+        return null
     }
 
     val favoritesCount: Int get() = cards.count { it.fav }
@@ -100,6 +133,7 @@ class CardsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Сохраняет список, обновляет состояние и при включённом автобэкапе обновляет копию в папке. */
     private fun commit(next: List<Card>): Boolean {
+        if (storageBlocked) return false
         if (!storage.save(next)) return false
         cards = next
         normalizeFilter()
@@ -154,6 +188,12 @@ class CardsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importBackup(text: String): ImportOutcome {
+        if (storageBlocked) {
+            return ImportOutcome(
+                saved = false,
+                message = "Хранилище повреждено — импорт остановлен, чтобы не перезаписать данные",
+            )
+        }
         return when (val parsed = CardCodec.parseImport(text)) {
             is ImportParseResult.Error -> ImportOutcome(saved = false, message = parsed.message)
             is ImportParseResult.Ok -> {
@@ -202,6 +242,10 @@ class CardsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ручное сохранение копии в выбранную папку; сообщение приходит в главном потоке. */
     fun saveBackupNow(onResult: (String) -> Unit) {
+        if (storageBlocked) {
+            onResult("Хранилище повреждено — автобэкап остановлен, чтобы не перезаписать данные")
+            return
+        }
         val raw = backupTreeUri
         if (raw == null) {
             onResult("Сначала выберите папку для автобэкапа")
@@ -230,6 +274,7 @@ class CardsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun autoBackupIfEnabled() {
+        if (storageBlocked) return
         val raw = backupTreeUri ?: return
         if (cards.isEmpty()) return
         val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return

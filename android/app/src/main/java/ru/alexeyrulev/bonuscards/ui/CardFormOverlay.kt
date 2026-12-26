@@ -95,11 +95,13 @@ import ru.alexeyrulev.bonuscards.core.FORMAT_HINTS
 import ru.alexeyrulev.bonuscards.core.FORMAT_NAMES
 import ru.alexeyrulev.bonuscards.core.FormField
 import ru.alexeyrulev.bonuscards.core.ResolveResult
+import ru.alexeyrulev.bonuscards.core.ScannedCode
 import ru.alexeyrulev.bonuscards.core.StorePreset
 import ru.alexeyrulev.bonuscards.core.StorePresets
 import ru.alexeyrulev.bonuscards.core.cleanNumber
 import ru.alexeyrulev.bonuscards.core.formatDisplayName
 import ru.alexeyrulev.bonuscards.core.formatOptionLabel
+import ru.alexeyrulev.bonuscards.core.normalizeFormat
 import ru.alexeyrulev.bonuscards.core.normalizeName
 import ru.alexeyrulev.bonuscards.core.validateDraft
 
@@ -118,13 +120,14 @@ data class CardFormConfig(
 @Composable
 fun CardFormOverlay(
     config: CardFormConfig,
-    scannedValue: String?,
+    scanned: ScannedCode?,
     onScanConsumed: () -> Unit,
     onRequestScanner: () -> Unit,
     onClose: () -> Unit,
     onToast: (String) -> Unit,
     onSave: (CardDraft) -> Boolean,
     findDuplicate: (number: String) -> Card? = { null },
+    saveErrorMessage: String? = null,
 ) {
     val isEditing = config.editingId != null
 
@@ -160,11 +163,11 @@ fun CardFormOverlay(
         previewFormat = format
     }
 
-    // Результат сканирования, пришедший из оверлея камеры
-    LaunchedEffect(scannedValue) {
-        if (scannedValue != null) {
-            number = cleanNumber(scannedValue).take(64)
-            format = "auto"
+    // Результат сканирования, пришедший из оверлея камеры: номер и формат кода
+    LaunchedEffect(scanned) {
+        if (scanned != null) {
+            number = cleanNumber(scanned.value).take(64)
+            format = normalizeFormat(scanned.format)
             numberError = false
             currentPresetName = null
             storeListOpen = false
@@ -204,8 +207,11 @@ fun CardFormOverlay(
             if (matched != null) {
                 if (currentPresetName != matched.name) {
                     currentPresetName = matched.name
-                    format = matched.format
-                    if (!isEditing) currentColor = matched.color
+                    // При редактировании формат, выбранный пользователем, не меняем.
+                    if (!isEditing) {
+                        format = matched.format
+                        currentColor = matched.color
+                    }
                 }
             } else if (currentPresetName != null) {
                 currentPresetName = null
@@ -220,8 +226,11 @@ fun CardFormOverlay(
         currentPresetName = preset.name
         name = preset.name
         nameError = false
-        if (!isEditing) currentColor = preset.color
-        format = preset.format
+        // При редактировании не меняем ни цвет, ни выбранный формат карты.
+        if (!isEditing) {
+            currentColor = preset.color
+            format = preset.format
+        }
         closeLists()
         formatOpen = false
         focusRequesterNumber.requestFocus()
@@ -315,7 +324,7 @@ fun CardFormOverlay(
                 val editedId = config.editingId
                 val saved = onSave(draft)
                 if (!saved) {
-                    onToast("Не удалось сохранить карту: проверьте свободное место")
+                    onToast(saveErrorMessage ?: "Не удалось сохранить карту: проверьте свободное место")
                 } else if (duplicate != null && duplicate.id != editedId) {
                     // Не блокируем сохранение — просто предупреждаем после успешного сохранения.
                     onToast(duplicateNumberWarning(duplicate))

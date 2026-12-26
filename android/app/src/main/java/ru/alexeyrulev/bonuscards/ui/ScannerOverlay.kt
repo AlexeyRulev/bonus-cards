@@ -101,7 +101,7 @@ import java.util.concurrent.Executors
 @Composable
 fun ScannerOverlay(
     onClose: () -> Unit,
-    onScanned: (String) -> Unit,
+    onScanned: (rawValue: String, rawFormat: String?) -> Unit,
     onToast: (String) -> Unit,
     title: String = "Сканирование",
     hint: String = "Наведите камеру на штрихкод карты",
@@ -441,7 +441,7 @@ private fun CameraPreview(
     torchOn: Boolean,
     continuous: Boolean,
     onTorchAvailability: (Boolean) -> Unit,
-    onScanned: (String) -> Unit,
+    onScanned: (rawValue: String, rawFormat: String?) -> Unit,
     onCameraError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -492,14 +492,14 @@ private fun CameraPreview(
                         .build()
                     analysis.setAnalyzer(
                         analysisExecutor,
-                        BarcodeAnalyzer(continuous = continuous) { raw ->
+                        BarcodeAnalyzer(continuous = continuous) { raw, rawFormat ->
                             if (!active) return@BarcodeAnalyzer
                             if (!continuous) {
                                 if (delivered) return@BarcodeAnalyzer
                                 delivered = true
                             }
                             mainExecutor.execute {
-                                if (active) onScanned(raw)
+                                if (active) onScanned(raw, rawFormat)
                             }
                         },
                     )
@@ -544,7 +544,7 @@ private fun CameraPreview(
 
 private class BarcodeAnalyzer(
     private val continuous: Boolean,
-    private val onFound: (String) -> Unit,
+    private val onFound: (String, String?) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private val reader = MultiFormatReader().apply {
         setHints(
@@ -614,12 +614,13 @@ private class BarcodeAnalyzer(
             val result = reader.decodeWithState(bitmap)
             val text = result.text?.trim().orEmpty()
             if (text.isNotEmpty()) {
+                val rawFormat = result.barcodeFormat?.name
                 if (!continuous) {
                     lastText = text
-                    onFound(text)
+                    onFound(text, rawFormat)
                 } else if (text != lastText) {
                     lastText = text
-                    onFound(text)
+                    onFound(text, rawFormat)
                 }
             }
         } catch (_: Exception) {

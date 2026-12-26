@@ -83,46 +83,55 @@ fun MenuOverlay(
                 .fillMaxSize()
                 .clickable(interactionSource = scrimInteraction, indication = null, onClick = onClose),
         )
-        Surface(
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = 560.dp)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = SurfaceColor,
-            border = BorderStroke(1.dp, BorderColor),
-            shadowElevation = 24.dp,
         ) {
-            Column(
+            Surface(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 14.dp),
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                color = SurfaceColor,
+                border = BorderStroke(1.dp, BorderColor),
+                shadowElevation = 24.dp,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Меню",
-                        color = TextColor,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    RoundIconButton(
-                        icon = Icons.Default.Close,
-                        contentDescription = "Закрыть",
-                        onClick = onClose,
-                        visualSize = 38.dp,
-                        iconSize = 18.dp,
-                    )
-                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Заголовок и крестик закреплены сверху и не уезжают под статус-бар при прокрутке.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Меню",
+                            color = TextColor,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        RoundIconButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Закрыть",
+                            onClick = onClose,
+                            visualSize = 38.dp,
+                            iconSize = 18.dp,
+                        )
+                    }
 
-                Text(
-                    text = menuStatsText(totalCards, favoritesCount),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                    ) {
+                        Text(
+                            text = menuStatsText(totalCards, favoritesCount),
                     color = SecondaryTextColor,
                     fontSize = 13.5.sp,
                     lineHeight = 19.sp,
@@ -267,20 +276,22 @@ fun MenuOverlay(
                     }
                 }
 
-                Text(
-                    text = "Карты хранятся только на этом устройстве и не передаются через интернет. Перенос по QR идёт напрямую между телефонами, а автобэкап пишет копию только в выбранную вами папку.",
-                    color = MutedColor,
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
-                )
-                Text(
-                    text = versionLabel,
-                    color = FaintColor,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                )
+                        Text(
+                            text = "Карты хранятся только на этом устройстве и не передаются через интернет. Перенос по QR идёт напрямую между телефонами, а автобэкап пишет копию только в выбранную вами папку.",
+                            color = MutedColor,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+                        )
+                        Text(
+                            text = versionLabel,
+                            color = FaintColor,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
+                    }
+                }
             }
         }
     }
