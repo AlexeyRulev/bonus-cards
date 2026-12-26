@@ -36,6 +36,15 @@ data class MergeImportResult(val cards: List<Card>, val added: Int, val skipped:
 object CardCodec {
     private val prettyJson = Json { prettyPrint = true }
 
+    private fun backupObject(cards: List<Card>, exportedAt: String): JsonObject = buildJsonObject {
+        put("app", APP_ID)
+        put("version", SCHEMA_VERSION)
+        put("exportedAt", exportedAt)
+        put("cards", buildJsonArray {
+            cards.forEach { add(cardToJson(it, includeMeta = false)) }
+        })
+    }
+
     /** Внутренний файл хранилища приложения (с id и датами). */
     fun encodeStorage(cards: List<Card>): String {
         val obj = buildJsonObject {
@@ -84,17 +93,12 @@ object CardCodec {
     }
 
     /** Экспорт: поля и порядок как в веб-версии, без служебных id/дат. */
-    fun encodeBackup(cards: List<Card>, exportedAt: String): String {
-        val obj = buildJsonObject {
-            put("app", APP_ID)
-            put("version", SCHEMA_VERSION)
-            put("exportedAt", exportedAt)
-            put("cards", buildJsonArray {
-                cards.forEach { add(cardToJson(it, includeMeta = false)) }
-            })
-        }
-        return prettyJson.encodeToString(JsonElement.serializer(), obj)
-    }
+    fun encodeBackup(cards: List<Card>, exportedAt: String): String =
+        prettyJson.encodeToString(JsonElement.serializer(), backupObject(cards, exportedAt))
+
+    /** Та же резервная копия, но без отступов — компактнее для QR-переноса. */
+    fun encodeBackupCompact(cards: List<Card>, exportedAt: String): String =
+        backupObject(cards, exportedAt).toString()
 
     /** Разбор файла резервной копии: поддерживает и {cards:[…]}, и простой массив. */
     fun parseImport(text: String): ImportParseResult {

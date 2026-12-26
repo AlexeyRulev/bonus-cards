@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import ru.alexeyrulev.bonuscards.CardsViewModel
 import ru.alexeyrulev.bonuscards.core.CardFilter
+import ru.alexeyrulev.bonuscards.core.QrTransfer
+import ru.alexeyrulev.bonuscards.core.QrTransferCollector
+import ru.alexeyrulev.bonuscards.core.TransferScanResult
 import ru.alexeyrulev.bonuscards.core.cleanNumber
 import ru.alexeyrulev.bonuscards.core.exportEmptyMessage
 import ru.alexeyrulev.bonuscards.core.normalizeName
@@ -44,7 +47,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private const val MAX_IMPORT_BYTES = 2 * 1024 * 1024
-private const val APP_VERSION_LABEL = "Бонусные карты · версия 1.1"
+private const val APP_VERSION_LABEL = "Бонусные карты · версия 1.2"
 
 private data class ToastMessage(
     val id: Int,
@@ -55,6 +58,9 @@ private data class ToastMessage(
 
 private const val TOAST_DURATION_MS = 2800L
 private const val UNDO_TOAST_DURATION_MS = 5000L
+private const val RECEIVE_HINT_DEFAULT = "Наведите камеру на QR-код на другом телефоне"
+private const val RECEIVE_HINT_NOT_TRANSFER =
+    "Это не QR-код переноса. На другом телефоне откройте «Передать на другой телефон»."
 
 private sealed interface ReadResult {
     data class Ok(val text: String) : ReadResult
@@ -71,6 +77,10 @@ fun BonusCardsApp(vm: CardsViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     var scannerOpen by remember { mutableStateOf(false) }
     var scannedValue by remember { mutableStateOf<String?>(null) }
+    var transferOpen by remember { mutableStateOf(false) }
+    var receiveOpen by remember { mutableStateOf(false) }
+    var receiveHint by remember { mutableStateOf(RECEIVE_HINT_DEFAULT) }
+    val qrCollector = remember { QrTransferCollector() }
     var toastMessage by remember { mutableStateOf<ToastMessage?>(null) }
     var toastSeq by remember { mutableIntStateOf(0) }
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
@@ -120,9 +130,14 @@ fun BonusCardsApp(vm: CardsViewModel) {
 
     val viewerCard = viewerId?.let { id -> vm.cards.firstOrNull { it.id == id } }
     val activeForm = formConfig
-    val overlayOpen = viewerCard != null || activeForm != null || menuOpen || scannerOpen
-    val lightSystemBars = viewerCard != null && activeForm == null && !scannerOpen
+    val overlayOpen = viewerCard != null || activeForm != null || menuOpen || scannerOpen || transferOpen || receiveOpen
+    val lightSystemBars = !scannerOpen && !receiveOpen &&
+        (transferOpen || (viewerCard != null && activeForm == null))
     SetSystemBars(lightIcons = lightSystemBars)
+    // Кадры QR-переноса пересобираются только при открытии экрана или изменении списка карт.
+    val transferFrames = remember(transferOpen, vm.cards) {
+        if (transferOpen) QrTransfer.encodeFrames(vm.cards) else emptyList()
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(BgColor)) {
         MainScreen(
@@ -233,13 +248,27 @@ fun BonusCardsApp(vm: CardsViewModel) {
             )
         }
 
-        // ---------- Меню: экспорт, импорт, приватность ----------
+        // ---------- Меню: перенос по QR, экспорт, импорт, приватность ----------
         if (menuOpen) {
             MenuOverlay(
                 totalCards = vm.cards.size,
                 favoritesCount = vm.favoritesCount,
                 versionLabel = APP_VERSION_LABEL,
                 onClose = { menuOpen = false },
+                onTransfer = {
+                    menuOpen = false
+                    if (vm.cards.isEmpty()) {
+                        showToast("Список карт пуст — передавать нечего")
+                    } else {
+                        transferOpen = true
+                    }
+                },
+                onReceive = {
+                    menuOpen = false
+                    qrCollector.reset()
+                    receiveHint = RECEIVE_HINT_DEFAULT
+                    receiveOpen = true
+                },
                 onExport = {
                     val json = vm.exportJson()
                     if (json == null) {
@@ -262,6 +291,47 @@ fun BonusCardsApp(vm: CardsViewModel) {
                         showToast("Не удалось прочитать файл")
                     }
                 },
+            )
+        }
+
+        // ---------- Экран отправителя: QR-код со всеми картами ----------
+        if (transferOpen) {
+            TransferOverlay(
+                frames = transferFrames,
+                cardCount = vm.cards.size,
+                onClose = { transferOpen = false },
+            )
+        }
+
+        // ---------- Сканер: приём карт по QR-кодам с другого телефона ----------
+        if (receiveOpen) {
+            ScannerOverlay(
+                onClose = { receiveOpen = false },
+                title = "Приём карт",
+                hint = receiveHint,
+                continuous = true,
+                onScanned = { raw ->
+                    when (val result = qrCollector.accept(raw)) {
+                        TransferScanResult.NotTransfer -> {
+                            if (qrCollector.receivedCount == 0) {
+                                receiveHint = RECEIVE_HINT_NOT_TRANSFER
+                            }
+                        }
+                        is TransferScanResult.Invalid -> {
+                            receiveHint = result.message
+                        }
+                        is TransferScanResult.Progress -> {
+                            receiveHint = "Получено ${result.received} из ${result.total} фрагментов — не убирайте камеру"
+                        }
+                        is TransferScanResult.Complete -> {
+                            vibrateOnScan(context)
+                            val outcome = vm.importBackup(result.json)
+                            receiveOpen = false
+                            showToast(outcome.message)
+                        }
+                    }
+                },
+                onToast = showToast,
             )
         }
 

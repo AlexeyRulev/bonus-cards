@@ -92,12 +92,20 @@ import com.google.zxing.common.HybridBinarizer
 import ru.alexeyrulev.bonuscards.core.LumaRotator
 import java.util.concurrent.Executors
 
-/** Полноэкранный офлайн-сканер штрихкодов на CameraX + ZXing (без сервисов Google). */
+/**
+ * Полноэкранный офлайн-сканер штрихкодов на CameraX + ZXing (без сервисов Google).
+ *
+ * @param continuous если true, сканер не закрывается после первого кода: каждый новый
+ * распознанный код (например, следующий кадр QR-переноса) снова приходит в [onScanned].
+ */
 @Composable
 fun ScannerOverlay(
     onClose: () -> Unit,
     onScanned: (String) -> Unit,
     onToast: (String) -> Unit,
+    title: String = "Сканирование",
+    hint: String = "Наведите камеру на штрихкод карты",
+    continuous: Boolean = false,
 ) {
     KeepScreenOn()
     BackHandler(onBack = onClose)
@@ -149,6 +157,7 @@ fun ScannerOverlay(
                     CameraPreview(
                         modifier = Modifier.fillMaxSize(),
                         torchOn = torchOn,
+                        continuous = continuous,
                         onTorchAvailability = { available ->
                             hasTorch = available
                             if (!available) torchOn = false
@@ -159,10 +168,11 @@ fun ScannerOverlay(
                 }
                 ScanFrame()
                 Text(
-                    text = "Наведите камеру на штрихкод карты",
+                    text = hint,
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -227,7 +237,7 @@ fun ScannerOverlay(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Сканирование",
+                text = title,
                 color = Color.White,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -429,6 +439,7 @@ private fun ScanFrame() {
 @Composable
 private fun CameraPreview(
     torchOn: Boolean,
+    continuous: Boolean,
     onTorchAvailability: (Boolean) -> Unit,
     onScanned: (String) -> Unit,
     onCameraError: (String) -> Unit,
@@ -481,11 +492,14 @@ private fun CameraPreview(
                         .build()
                     analysis.setAnalyzer(
                         analysisExecutor,
-                        BarcodeAnalyzer { raw ->
-                            if (!active || delivered) return@BarcodeAnalyzer
-                            delivered = true
+                        BarcodeAnalyzer(continuous = continuous) { raw ->
+                            if (!active) return@BarcodeAnalyzer
+                            if (!continuous) {
+                                if (delivered) return@BarcodeAnalyzer
+                                delivered = true
+                            }
                             mainExecutor.execute {
-                                if (active && delivered) onScanned(raw)
+                                if (active) onScanned(raw)
                             }
                         },
                     )
@@ -528,7 +542,10 @@ private fun CameraPreview(
     AndroidView(factory = { previewView }, modifier = modifier)
 }
 
-private class BarcodeAnalyzer(private val onFound: (String) -> Unit) : ImageAnalysis.Analyzer {
+private class BarcodeAnalyzer(
+    private val continuous: Boolean,
+    private val onFound: (String) -> Unit,
+) : ImageAnalysis.Analyzer {
     private val reader = MultiFormatReader().apply {
         setHints(
             mapOf(
@@ -549,11 +566,11 @@ private class BarcodeAnalyzer(private val onFound: (String) -> Unit) : ImageAnal
             ),
         )
     }
-    private var found = false
+    private var lastText: String? = null
 
     override fun analyze(image: ImageProxy) {
         try {
-            if (found) return
+            if (!continuous && lastText != null) return
             val plane = image.planes[0]
             val buffer = plane.buffer
             val width = image.width
@@ -597,8 +614,13 @@ private class BarcodeAnalyzer(private val onFound: (String) -> Unit) : ImageAnal
             val result = reader.decodeWithState(bitmap)
             val text = result.text?.trim().orEmpty()
             if (text.isNotEmpty()) {
-                found = true
-                onFound(text)
+                if (!continuous) {
+                    lastText = text
+                    onFound(text)
+                } else if (text != lastText) {
+                    lastText = text
+                    onFound(text)
+                }
             }
         } catch (_: Exception) {
             // Кадр не распознан — попробуем следующий.

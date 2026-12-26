@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
@@ -42,13 +44,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.alexeyrulev.bonuscards.core.menuStatsText
 
-/** Меню: статистика, экспорт и импорт резервной копии, сведения о приватности. */
+/** Меню: перенос по QR, экспорт и импорт резервной копии, сведения о приватности. */
 @Composable
 fun MenuOverlay(
     totalCards: Int,
     favoritesCount: Int,
     versionLabel: String,
     onClose: () -> Unit,
+    onTransfer: () -> Unit,
+    onReceive: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
 ) {
@@ -79,6 +83,7 @@ fun MenuOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 14.dp),
             ) {
                 Row(
@@ -124,6 +129,29 @@ fun MenuOverlay(
                         .border(1.dp, BorderColor, RoundedCornerShape(16.dp)),
                 ) {
                     MenuAction(
+                        symbol = "▦",
+                        title = "Передать на другой телефон",
+                        subtitle = "Показать QR-код со всеми картами",
+                        onClick = onTransfer,
+                    )
+                    HorizontalDivider(color = BorderColor, thickness = 1.dp, modifier = Modifier.padding(horizontal = 14.dp))
+                    MenuAction(
+                        symbol = "◎",
+                        title = "Принять карты по QR-коду",
+                        subtitle = "Отсканировать QR-код с другого телефона",
+                        onClick = onReceive,
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Surface2Color)
+                        .border(1.dp, BorderColor, RoundedCornerShape(16.dp)),
+                ) {
+                    MenuAction(
                         symbol = "↓",
                         title = "Экспорт карт",
                         subtitle = "Сохранить резервную копию в файл",
@@ -139,7 +167,7 @@ fun MenuOverlay(
                 }
 
                 Text(
-                    text = "Карты хранятся только на этом устройстве и не отправляются в интернет. Работает без сети.",
+                    text = "Карты хранятся только на этом устройстве и не передаются через интернет. Перенос по QR идёт напрямую между телефонами.",
                     color = MutedColor,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,

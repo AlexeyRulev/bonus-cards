@@ -118,6 +118,34 @@ fun ViewerBarcode(resolved: ResolveResult, modifier: Modifier = Modifier) {
     }
 }
 
+/** QR-код переноса карт (кадр может быть длинным, поэтому рендерим 1000×1000). */
+@Composable
+fun TransferQr(frame: String, modifier: Modifier = Modifier) {
+    val bitmap = remember(frame) {
+        when (val encoded = BarcodeEncoder.encode(ResolveResult.Ok("QR", frame), 1000, 1000)) {
+            is EncodeResult.Ok -> encoded.barcode.matrix.toImageBitmap()
+            is EncodeResult.Error -> null
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = "QR-код для переноса карт",
+            modifier = modifier.aspectRatio(1f),
+            contentScale = ContentScale.Fit,
+            filterQuality = FilterQuality.None,
+        )
+    } else {
+        Text(
+            text = "Не удалось построить QR-код",
+            color = Color(0xFFB03A2E),
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
 /** Компактное превью в форме: белый прямоугольник, как на сайте. */
 @Composable
 fun PreviewBarcode(resolved: ResolveResult, modifier: Modifier = Modifier) {
