@@ -107,7 +107,7 @@ keytool -genkeypair -v -storetype PKCS12 -keystore android/keystore/release.jks 
 
 ## Публикация в RuStore
 
-1. Соберите подписанный release AAB (`app-release.aab`) или APK — они появляются на GitHub Release по тегу `vX.Y.Z` (последний релиз — `v1.2.0`). Debug APK в публичный GitHub Release не прикрепляется — он остаётся только артефактом workflow.
+1. Соберите подписанный release AAB (`app-release.aab`) или APK — они появляются на GitHub Release по тегу `vX.Y.Z` (последний релиз — `v1.2.1`). Debug APK в публичный GitHub Release не прикрепляется — он остаётся только артефактом workflow.
 2. Зарегистрируйте аккаунт разработчика в [RuStore Console](https://console.rustore.ru/) (это делает владелец аккаунта).
 3. Создайте приложение: название «Бонусные карты», пакет `ru.alexeyrulev.bonuscards`, категория «Инструменты» / «Покупки», бесплатно.
 4. Загрузите AAB (рекомендуется) или APK, заполните описание и укажите ссылку на политику конфиденциальности: https://alexeyrulev.github.io/bonus-cards/privacy.html

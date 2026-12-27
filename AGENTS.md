@@ -3,7 +3,7 @@
 Проект: PWA «Бонусные карты» (статический сайт без сборки) + нативное Android-приложение на Kotlin + Jetpack Compose.
 Репозиторий: `https://github.com/AlexeyRulev/bonus-cards` (публичный).
 Живой сайт: `https://alexeyrulev.github.io/bonus-cards/` (GitHub Pages, ветка `main`, папка `/`).
-Текущая версия сайта: **1.2.1**. Android-приложение: **1.2.1** в `main` (исправления после релиза; последний релиз — **1.2.0**, тег `v1.2.0`, папка `android/`, [GitHub Release](https://github.com/AlexeyRulev/bonus-cards/releases/tag/v1.2.0)); тег `v1.2.1` ещё не поставлен.
+Текущая версия сайта: **1.2.1**. Android-приложение: **1.2.1** (тег `v1.2.1` от 2026-12-27, папка `android/`, [GitHub Release](https://github.com/AlexeyRulev/bonus-cards/releases/tag/v1.2.1)).
 
 ## Как продолжить работу
 
